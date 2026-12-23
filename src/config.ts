@@ -6,7 +6,7 @@ export const SITE_URL = 'https://elevator-qa.pages.dev';
 
 // 提问通道：部署好 Worker 后填入它的网址（见《阶段二部署文档》）。
 // 留空时 /ask/ 页面显示"提问通道即将开放"。
-export const ASK_URL = '';
+export const ASK_URL = 'https://ask-elevator-qa.mycodemail-2c1.workers.dev';
 
 // Giscus 评论配置（可选）
 // 启用方法见 README 第七步：在 giscus.app 网站生成 4 个参数后填到这里。
