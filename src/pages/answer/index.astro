@@ -1,0 +1,120 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { getCollection } from 'astro:content';
+import { ASK_URL } from '../../config';
+
+const questions = (await getCollection('questions')).sort(
+  (a, b) => b.data.date.valueOf() - a.data.date.valueOf()
+);
+---
+<Layout
+  title="提交回答 - 电梯问答社区"
+  description="回答电梯问答社区的问题，提交后经管理员审核发布。"
+>
+  <article class="qa-detail">
+    <h1>提交回答</h1>
+    {ASK_URL ? (
+      <>
+        <p class="muted">
+          选择要回答的问题，写下你的解答。提交后**管理员人工审核**，通过后随问题页一起发布。
+        </p>
+        <form id="askForm" class="ask-form">
+          <label>回答哪道题？
+            <select name="questionTitle" id="qSelect" required>
+              <option value="">请选择问题…</option>
+              {questions.map((q) => (
+                <option value={q.data.title} data-slug={q.id} data-url={`/questions/${q.id}/`}>
+                  {q.data.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>你的回答（10-5000 字）
+            <textarea
+              name="content"
+              rows="10"
+              required
+              minlength="10"
+              maxlength="5000"
+              placeholder="写出你的解答，尽量具体：依据的标准/规范、操作步骤、注意事项……"
+            ></textarea>
+          </label>
+          <label>署名（发布时显示，如：张工 · 电梯维保）
+            <input type="text" name="name" required minlength="1" maxlength="50" />
+          </label>
+          <label>资质/经历（选填，如：维保从业 8 年、持电梯修理证）
+            <input type="text" name="cred" maxlength="200" />
+          </label>
+          <label>联系方式（选填，仅管理员可见）
+            <input type="text" name="contact" maxlength="100" placeholder="微信 / 邮箱 / 手机号" />
+          </label>
+          <p style="display:none" aria-hidden="true">
+            <input type="text" name="company" tabindex="-1" autocomplete="off" />
+          </p>
+          <div id="askResult" class="ask-result" hidden></div>
+          <button type="submit" class="btn" id="askSubmit" style="width:fit-content">提交回答</button>
+        </form>
+        <script is:inline>
+          (function () {
+            var form = document.getElementById('askForm');
+            if (!form) return;
+            var result = document.getElementById('askResult');
+            var btn = document.getElementById('askSubmit');
+            var sel = document.getElementById('qSelect');
+            var ASK_URL = {JSON.stringify(ASK_URL)};
+
+            // 从问答详情页"我来回答"跳转过来时，自动选中对应问题
+            var params = new URLSearchParams(location.search);
+            var q = params.get('q');
+            if (q && sel) {
+              for (var i = 0; i < sel.options.length; i++) {
+                if (sel.options[i].dataset.slug === q) { sel.selectedIndex = i; break; }
+              }
+            }
+
+            form.addEventListener('submit', async function (e) {
+              e.preventDefault();
+              result.hidden = true;
+              btn.disabled = true;
+              btn.textContent = '提交中…';
+              var opt = sel.selectedOptions[0] || null;
+              var fd = new FormData(form);
+              var payload = {
+                type: 'answer',
+                questionTitle: fd.get('questionTitle'),
+                questionUrl: opt ? opt.dataset.url : '',
+                content: fd.get('content'),
+                name: fd.get('name'),
+                cred: fd.get('cred'),
+                contact: fd.get('contact'),
+                company: fd.get('company'),
+              };
+              try {
+                var res = await fetch(ASK_URL, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(payload),
+                });
+                var data = {};
+                try { data = await res.json(); } catch (e) {}
+                if (res.ok && data.ok) {
+                  result.textContent = '✅ ' + (data.message || '提交成功');
+                  form.reset();
+                } else {
+                  result.textContent = '❌ ' + (data.message || '提交失败（' + res.status + '），请稍后重试');
+                }
+              } catch (err) {
+                result.textContent = '❌ 网络错误，请稍后重试';
+              }
+              result.hidden = false;
+              btn.disabled = false;
+              btn.textContent = '提交回答';
+            });
+          })();
+        </script>
+      </>
+    ) : (
+      <p class="muted">回答通道即将开放，敬请期待。</p>
+    )}
+  </article>
+</Layout>

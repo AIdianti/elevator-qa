@@ -1,0 +1,93 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { ASK_URL } from '../../config';
+---
+<Layout
+  title="提交问题 - 电梯问答社区"
+  description="向电梯问答社区提交电梯相关问题，认证答主为你解答。"
+>
+  <article class="qa-detail">
+    <h1>提交问题</h1>
+    {ASK_URL ? (
+      <>
+        <p class="muted">
+          描述你遇到的电梯问题（维保、检验、故障、法规均可）。提交后管理员审核整理成文，认证答主解答。
+        </p>
+        <form id="askForm" class="ask-form">
+          <label>问题标题（4-100 字）
+            <input
+              type="text"
+              name="title"
+              required
+              minlength="4"
+              maxlength="100"
+              placeholder="例如：电梯门关不上是什么原因？"
+            />
+          </label>
+          <label>问题描述（10-5000 字）
+            <textarea
+              name="content"
+              rows="8"
+              required
+              minlength="10"
+              maxlength="5000"
+              placeholder="描述电梯品牌型号、故障现象、出现频率、已做过的检查……"
+            ></textarea>
+          </label>
+          <label>联系方式（选填，仅管理员可见）
+            <input type="text" name="contact" maxlength="100" placeholder="微信 / 邮箱 / 手机号" />
+          </label>
+          <p style="display:none" aria-hidden="true">
+            <input type="text" name="company" tabindex="-1" autocomplete="off" />
+          </p>
+          <div id="askResult" class="ask-result" hidden></div>
+          <button type="submit" class="btn" id="askSubmit" style="width:fit-content">提交问题</button>
+        </form>
+        <script is:inline>
+          (function () {
+            var form = document.getElementById('askForm');
+            if (!form) return;
+            var result = document.getElementById('askResult');
+            var btn = document.getElementById('askSubmit');
+            var ASK_URL = {JSON.stringify(ASK_URL)};
+            form.addEventListener('submit', async function (e) {
+              e.preventDefault();
+              result.hidden = true;
+              btn.disabled = true;
+              btn.textContent = '提交中…';
+              var fd = new FormData(form);
+              var payload = {
+                title: fd.get('title'),
+                content: fd.get('content'),
+                contact: fd.get('contact'),
+                company: fd.get('company'),
+              };
+              try {
+                var res = await fetch(ASK_URL, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(payload),
+                });
+                var data = {};
+                try { data = await res.json(); } catch (e) {}
+                if (res.ok && data.ok) {
+                  result.textContent = '✅ ' + (data.message || '提交成功');
+                  form.reset();
+                } else {
+                  result.textContent = '❌ ' + (data.message || '提交失败（' + res.status + '），请稍后重试');
+                }
+              } catch (err) {
+                result.textContent = '❌ 网络错误，请稍后重试';
+              }
+              result.hidden = false;
+              btn.disabled = false;
+              btn.textContent = '提交问题';
+            });
+          })();
+        </script>
+      </>
+    ) : (
+      <p class="muted">提问通道即将开放，敬请期待。</p>
+    )}
+  </article>
+</Layout>

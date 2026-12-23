@@ -179,6 +179,32 @@ h2 { font-size: 20px; margin: 32px 0 14px; }
 .muted { color: var(--muted); }
 .giscus-wrap { margin-top: 28px; }
 
+/* 提问表单 */
+.ask-form { display: grid; gap: 14px; margin-top: 18px; }
+.ask-form label { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
+.ask-form input,
+.ask-form textarea {
+  font: inherit;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+  width: 100%;
+}
+.ask-form input:focus,
+.ask-form textarea:focus {
+  outline: 2px solid var(--accent-weak);
+  border-color: var(--accent);
+}
+.ask-result {
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 14px;
+  background: #f3f4f6;
+  border: 1px solid var(--border);
+}
+
 /* 页脚 */
 .site-footer {
   border-top: 1px solid var(--border);

@@ -50,6 +50,11 @@ const giscusEnabled = Boolean(GISCUS.repo && GISCUS.repoId && GISCUS.categoryId)
     </section>
   )}
 
+  <section style="margin-top:24px">
+    <a class="btn" href={`/answer/?q=${q.id}`}>我来回答这个问题</a>
+    <span class="muted" style="margin-left:10px">提交后经管理员审核发布</span>
+  </section>
+
   <section>
     <h2>评论</h2>
     {giscusEnabled ? (
