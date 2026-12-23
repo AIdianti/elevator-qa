@@ -1,0 +1,20 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import QuestionCard from '../../components/QuestionCard.astro';
+import TagPill from '../../components/TagPill.astro';
+import { getCollection } from 'astro:content';
+
+const questions = (await getCollection('questions')).sort(
+  (a, b) => b.data.date.valueOf() - a.data.date.valueOf()
+);
+const allTags = [...new Set(questions.flatMap((q) => q.data.tags))];
+---
+<Layout title="全部问答 - 电梯问答社区" description="电梯维保、检验、法规等常见问题与认证答主的专业回答。">
+  <h1>全部问答</h1>
+  <div class="tag-cloud">
+    {allTags.map((tag) => <TagPill tag={tag} />)}
+  </div>
+  <div class="card-list">
+    {questions.map((q) => <QuestionCard question={q} />)}
+  </div>
+</Layout>

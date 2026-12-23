@@ -1,0 +1,19 @@
+---
+import Layout from '../../layouts/Layout.astro';
+---
+<Layout title="搜索 - 电梯问答社区" description="搜索全部问答与知识库文章。">
+  <h1>站内搜索</h1>
+  <p class="muted">可搜索全部问答与知识库文章的关键词。</p>
+  <link rel="stylesheet" href="/pagefind/pagefind-ui.css" />
+  <script is:inline src="/pagefind/pagefind-ui.js"></script>
+  <script is:inline>
+    window.addEventListener('DOMContentLoaded', () => {
+      new PagefindUI({
+        element: '#search',
+        showSubResults: true,
+        translations: { placeholder: '输入关键词搜索…' },
+      });
+    });
+  </script>
+  <div id="search"></div>
+</Layout>

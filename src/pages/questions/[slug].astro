@@ -1,0 +1,81 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { getCollection, render } from 'astro:content';
+import { GISCUS } from '../../config';
+
+export async function getStaticPaths() {
+  const questions = await getCollection('questions');
+  return questions.map((q) => ({ params: { slug: q.id } }));
+}
+
+const { slug } = Astro.params;
+const all = await getCollection('questions');
+const q = all.find((x) => x.id === slug)!;
+const related = all
+  .filter((o) => o.id !== q.id && o.data.tags.some((t) => q.data.tags.includes(t)))
+  .slice(0, 3);
+const { Content } = await render(q);
+const fmt = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+const giscusEnabled = Boolean(GISCUS.repo && GISCUS.repoId && GISCUS.categoryId);
+---
+<Layout title={`${q.data.title} - 电梯问答社区`} description={q.data.description}>
+  <article class="qa-detail">
+    <header>
+      <h1>{q.data.title}</h1>
+      <div class="meta">
+        <span>{fmt.format(q.data.date)}</span>
+        <span>答主：{q.data.answeredBy}</span>
+        {q.data.difficulty === '进阶' && <span>难度：进阶</span>}
+        <div class="tags">
+          {q.data.tags.map((tag) => <span class="tag">{tag}</span>)}
+        </div>
+      </div>
+    </header>
+    <div class="prose">
+      <Content />
+    </div>
+    <div class="disclaimer">
+      免责声明：本页内容由认证答主整理，仅供参考，不构成专业意见。电梯维保、检验与应急处置请遵循现行国家标准、法规、检验规则及电梯制造单位要求。
+    </div>
+  </article>
+
+  {related.length > 0 && (
+    <section>
+      <h2>相关问答</h2>
+      <div class="related-list">
+        {related.map((r) => (
+          <a class="related-link" href={`/questions/${r.id}/`}>{r.data.title}</a>
+        ))}
+      </div>
+    </section>
+  )}
+
+  <section>
+    <h2>评论</h2>
+    {giscusEnabled ? (
+      <div class="giscus-wrap">
+        <div class="giscus"></div>
+        <script
+          is:inline
+          src="https://giscus.app/client.js"
+          data-repo={GISCUS.repo}
+          data-repo-id={GISCUS.repoId}
+          data-category={GISCUS.category}
+          data-category-id={GISCUS.categoryId}
+          data-mapping="pathname"
+          data-strict="0"
+          data-reactions-enabled="1"
+          data-emit-metadata="0"
+          data-input-position="bottom"
+          data-theme="preferred_color_scheme"
+          data-lang="zh-CN"
+          crossorigin="anonymous"
+          async
+        >
+        </script>
+      </div>
+    ) : (
+      <p class="muted">评论功能即将开放，敬请期待。</p>
+    )}
+  </section>
+</Layout>

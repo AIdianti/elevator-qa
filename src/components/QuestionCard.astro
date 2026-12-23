@@ -1,0 +1,24 @@
+---
+import type { CollectionEntry } from 'astro:content';
+
+type Question = CollectionEntry<'questions'>;
+
+const { question } = Astro.props;
+const { title, description, tags, difficulty, answeredBy, date, status } = question.data;
+const fmt = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+---
+<a class="qcard" href={`/questions/${question.id}/`}>
+  <div class="qcard-head">
+    <span class="qcard-date">{fmt.format(date)}</span>
+    {difficulty === '进阶' && <span class="badge badge-pro">进阶</span>}
+    {status === 'featured' && <span class="badge badge-featured">精选</span>}
+  </div>
+  <h3 class="qcard-title">{title}</h3>
+  {description && <p class="qcard-desc">{description}</p>}
+  <div class="qcard-foot">
+    <div class="tags">
+      {tags.map((tag) => <span class="tag">{tag}</span>)}
+    </div>
+    <span class="qcard-author">答主：{answeredBy}</span>
+  </div>
+</a>

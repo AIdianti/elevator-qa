@@ -1,0 +1,9 @@
+---
+interface Props {
+  tag: string;
+  active?: boolean;
+}
+const { tag, active = false } = Astro.props;
+const href = active ? '/questions/' : `/questions/tag/${encodeURIComponent(tag)}/`;
+---
+<a class={`tagpill${active ? ' tagpill-active' : ''}`} href={href}>{tag}</a>

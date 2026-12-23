@@ -1,0 +1,36 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { getCollection } from 'astro:content';
+
+const articles = (await getCollection('articles')).sort(
+  (a, b) => b.data.date.valueOf() - a.data.date.valueOf()
+);
+const fmt = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+const groups = [
+  { key: 'knowledge', label: '知识库' },
+  { key: 'news', label: '行业资讯' },
+  { key: 'case', label: '故障案例' },
+] as const;
+---
+<Layout title="知识库 - 电梯问答社区" description="电梯维保指南、法规解读、行业资讯与故障案例。">
+  <h1>知识库</h1>
+  {groups.map((g) => {
+    const items = articles.filter((a) => a.data.type === g.key);
+    if (items.length === 0) return null;
+    return (
+      <section>
+        <h2>{g.label}</h2>
+        <div class="article-list">
+          {items.map((a) => (
+            <a class="acard" href={`/knowledge/${a.id}/`}>
+              <span class="type-badge">{g.label}</span>
+              <span class="muted" style="margin-left:8px">{fmt.format(a.data.date)}</span>
+              <h3>{a.data.title}</h3>
+              {a.data.description && <p>{a.data.description}</p>}
+            </a>
+          ))}
+        </div>
+      </section>
+    );
+  })}
+</Layout>

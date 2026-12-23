@@ -1,0 +1,35 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { getCollection, render } from 'astro:content';
+
+export async function getStaticPaths() {
+  const articles = await getCollection('articles');
+  return articles.map((a) => ({ params: { slug: a.id } }));
+}
+
+const { slug } = Astro.params;
+const a = (await getCollection('articles')).find((x) => x.id === slug)!;
+const { Content } = await render(a);
+const fmt = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+const typeLabel: Record<string, string> = { knowledge: '知识库', news: '行业资讯', case: '故障案例' };
+---
+<Layout title={`${a.data.title} - 电梯问答社区`} description={a.data.description}>
+  <article class="qa-detail">
+    <header>
+      <h1>{a.data.title}</h1>
+      <div class="meta">
+        <span>{typeLabel[a.data.type]}</span>
+        <span>{fmt.format(a.data.date)}</span>
+        <div class="tags">
+          {a.data.tags.map((tag) => <span class="tag">{tag}</span>)}
+        </div>
+      </div>
+    </header>
+    <div class="prose">
+      <Content />
+    </div>
+    <div class="disclaimer">
+      免责声明：本文仅供参考，不构成专业意见。请遵循现行国家标准、法规、检验规则及电梯制造单位要求。
+    </div>
+  </article>
+</Layout>

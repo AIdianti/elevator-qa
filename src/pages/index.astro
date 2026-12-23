@@ -1,0 +1,52 @@
+---
+import Layout from '../layouts/Layout.astro';
+import QuestionCard from '../components/QuestionCard.astro';
+import TagPill from '../components/TagPill.astro';
+import { getCollection } from 'astro:content';
+
+const questions = (await getCollection('questions')).sort(
+  (a, b) => b.data.date.valueOf() - a.data.date.valueOf()
+);
+const articles = await getCollection('articles');
+const featured = questions.filter((q) => q.data.status === 'featured');
+const latest = questions.slice(0, 6);
+const allTags = [...new Set(questions.flatMap((q) => q.data.tags))];
+---
+<Layout>
+  <section class="hero">
+    <h1>电梯问答社区</h1>
+    <p>电梯维保、检验、法规、故障案例——认证答主解答电梯相关问题。</p>
+    <div class="hero-actions">
+      <a class="btn" href="/questions/">浏览问答</a>
+      <a class="btn btn-ghost" href="/knowledge/">进知识库</a>
+    </div>
+    <div class="hero-stats">
+      <div class="stat"><b>{questions.length}</b><span>精选问答</span></div>
+      <div class="stat"><b>{articles.length}</b><span>知识文章</span></div>
+      <div class="stat"><b>{allTags.length}</b><span>话题分类</span></div>
+    </div>
+  </section>
+
+  {featured.length > 0 && (
+    <section>
+      <h2>精选问答</h2>
+      <div class="card-list">
+        {featured.map((q) => <QuestionCard question={q} />)}
+      </div>
+    </section>
+  )}
+
+  <section>
+    <h2>最新问答</h2>
+    <div class="card-list">
+      {latest.map((q) => <QuestionCard question={q} />)}
+    </div>
+  </section>
+
+  <section>
+    <h2>热门话题</h2>
+    <div class="tag-cloud">
+      {allTags.slice(0, 12).map((tag) => <TagPill tag={tag} />)}
+    </div>
+  </section>
+</Layout>

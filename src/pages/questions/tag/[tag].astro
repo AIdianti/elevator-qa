@@ -1,0 +1,28 @@
+---
+import Layout from '../../../layouts/Layout.astro';
+import QuestionCard from '../../../components/QuestionCard.astro';
+import { getCollection } from 'astro:content';
+
+export async function getStaticPaths() {
+  const questions = await getCollection('questions');
+  const tags = [...new Set(questions.flatMap((q) => q.data.tags))];
+  return tags.map((tag) => ({
+    params: { tag },
+    props: {
+      tag,
+      questions: questions
+        .filter((q) => q.data.tags.includes(tag))
+        .sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf()),
+    },
+  }));
+}
+
+const { tag, questions } = Astro.props;
+---
+<Layout title={`话题：${tag} - 电梯问答社区`}>
+  <h1>话题：{tag}</h1>
+  <p class="muted"><a href="/questions/">← 返回全部问答</a></p>
+  <div class="card-list">
+    {questions.map((q) => <QuestionCard question={q} />)}
+  </div>
+</Layout>
