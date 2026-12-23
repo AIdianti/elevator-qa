@@ -12,7 +12,7 @@
  * 3. 若你的 GitHub 用户名不是 Aldianti，改下面的仓库名
  */
 
-const REPO = 'Aldianti/elevator-qa'; // 改为 你的GitHub用户名/elevator-qa
+const REPO = 'AIdianti/elevator-qa'; // 你的GitHub用户名/elevator-qa
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
