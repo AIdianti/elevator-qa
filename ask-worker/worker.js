@@ -113,6 +113,8 @@ export default {
     const res = await fetch('https://api.github.com/repos/' + REPO + '/issues', {
       method: 'POST',
       headers: {
+        // GitHub API 强制要求 User-Agent，缺失会直接 403
+        'User-Agent': 'elevator-qa-ask-worker',
         Authorization: 'Bearer ' + env.GITHUB_TOKEN,
         Accept: 'application/vnd.github+json',
         'X-GitHub-Api-Version': '2022-11-28',
