@@ -220,13 +220,15 @@ async function register(request, env) {
   const count = await env.DB.prepare('SELECT COUNT(*) AS c FROM users').first();
   const role = count.c === 0 ? 'admin' : 'user'; // 首个注册用户为管理员
 
-  const { meta } = await env.DB.prepare(
+  await env.DB.prepare(
     'INSERT INTO users(phone, email, nickname, password_hash, password_salt, role, status, created_at) VALUES(?,?,?,?,?,?,?,?)'
   ).bind(phone, email, nickname, hash, salt, role, 'normal', now()).run();
 
-  const user = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(meta.last_row_id).first();
-  const sid = await signSession(user.id, env);
-  return json({ ok: true, message: '注册成功', user: publicUser(user) }, 200, withCors(setCookieHeader(sid)));
+  const user = await env.DB.prepare('SELECT * FROM users WHERE phone=?').bind(phone).first();
+  let sid = null;
+  try { sid = await signSession(user.id, env); } catch (e) { /* 会话密钥未配置时也允许注册成功 */ }
+  const headers = sid ? withCors(setCookieHeader(sid)) : CORS;
+  return json({ ok: true, message: '注册成功', user: publicUser(user) }, 200, headers);
 }
 
 async function login(request, env) {
