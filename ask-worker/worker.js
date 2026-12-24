@@ -148,8 +148,15 @@ function displayName(user) {
 }
 
 async function getSessionUser(request, env) {
-  const cookie = (request.headers.get('Cookie') || '').match(/(?:^|;\s*)sid=([^;]+)/);
-  const uid = await verifySession(cookie ? cookie[1] : '', env);
+  // 优先 Authorization 头（localStorage token），Cookie 仅作兼容
+  const auth = request.headers.get('Authorization') || '';
+  const m = auth.match(/^Bearer\s+(.+)$/);
+  let uid = null;
+  if (m) uid = await verifySession(m[1].trim(), env);
+  if (!uid) {
+    const cookie = (request.headers.get('Cookie') || '').match(/(?:^|;\s*)sid=([^;]+)/);
+    if (cookie) uid = await verifySession(cookie[1], env);
+  }
   if (!uid) return null;
   return env.DB.prepare('SELECT * FROM users WHERE id=?').bind(uid).first();
 }
@@ -229,7 +236,7 @@ async function register(request, env) {
   let sid = null;
   try { sid = await signSession(user.id, env); } catch (e) { /* 会话密钥未配置时也允许注册成功 */ }
   const headers = sid ? withCors(setCookieHeader(sid)) : CORS;
-  return json({ ok: true, message: '注册成功', user: publicUser(user) }, 200, headers);
+  return json({ ok: true, message: '注册成功', user: publicUser(user), token: sid }, 200, headers);
 }
 
 async function login(request, env) {
@@ -260,7 +267,7 @@ async function login(request, env) {
   try { sid = await signSession(user.id, env); } catch (e) {
     return json({ error: '服务器未配置会话密钥（SESSION_SECRET），请联系管理员' }, 500, CORS);
   }
-  return json({ ok: true, message: '登录成功', user: publicUser(user) }, 200, withCors(setCookieHeader(sid)));
+  return json({ ok: true, message: '登录成功', user: publicUser(user), token: sid }, 200, withCors(setCookieHeader(sid)));
 }
 
 function logout() {

@@ -16,7 +16,13 @@ import { ASK_URL } from '../../config';
       var box = document.getElementById('meBox');
       var statusLabel = { PENDING: '审核中', APPROVED: '已发布', REJECTED: '已驳回' };
       var statusClass = { PENDING: 'ask-status s-pending', APPROVED: 'ask-status s-approved', REJECTED: 'ask-status s-rejected' };
-      fetch(API + '/api/me')
+      function apiHeaders() {
+        var h = { 'Content-Type': 'application/json' };
+        var t = localStorage.getItem('sid');
+        if (t) h['Authorization'] = 'Bearer ' + t;
+        return h;
+      }
+      fetch(API + '/api/me', { headers: apiHeaders() })
         .then(function (r) { return r.json(); })
         .then(function (d) {
           if (!d || !d.user) {
@@ -24,7 +30,7 @@ import { ASK_URL } from '../../config';
             return;
           }
           var u = d.user;
-          fetch(API + '/api/my')
+          fetch(API + '/api/my', { headers: apiHeaders() })
             .then(function (r) { return r.json(); })
             .then(function (m) {
               var items = (m.list || []);

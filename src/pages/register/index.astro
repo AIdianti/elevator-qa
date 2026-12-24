@@ -52,7 +52,10 @@ import { ASK_URL } from '../../config';
           });
           var data = {};
           try { data = await res.json(); } catch (e) {}
-          if (res.ok && data.ok) { location.href = '/me/'; return; }
+          if (res.ok && data.ok) {
+            if (data.token) localStorage.setItem('sid', data.token);
+            location.href = '/me/'; return;
+          }
           result.textContent = '❌ ' + (data.error || '注册失败，请重试');
         } catch (err) { result.textContent = '❌ 网络错误，请稍后重试'; }
         result.hidden = false;

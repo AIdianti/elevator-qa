@@ -15,7 +15,13 @@ import { ASK_URL } from '../../config';
       var apiEl = document.getElementById('apiBase');
       var API = (apiEl && apiEl.dataset.api || '').replace(/\/+$/, '');
       var box = document.getElementById('adminBox');
-      fetch(API + '/api/me')
+      function apiHeaders() {
+        var h = { 'Content-Type': 'application/json' };
+        var t = localStorage.getItem('sid');
+        if (t) h['Authorization'] = 'Bearer ' + t;
+        return h;
+      }
+      fetch(API + '/api/me', { headers: apiHeaders() })
         .then(function (r) { return r.json(); })
         .then(function (d) {
           if (!d || !d.user) {
@@ -31,7 +37,7 @@ import { ASK_URL } from '../../config';
         .catch(function () { box.innerHTML = '<p class="muted">服务暂时不可用。</p>'; });
 
       function loadList() {
-        fetch(API + '/api/admin/list')
+        fetch(API + '/api/admin/list', { headers: apiHeaders() })
           .then(function (r) { return r.json(); })
           .then(function (d) {
             var list = d.list || [];
@@ -56,7 +62,7 @@ import { ASK_URL } from '../../config';
               }
               fetch(API + '/api/admin/review', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: apiHeaders(),
                 body: JSON.stringify(payload),
               })
                 .then(function (r) { return r.json(); })

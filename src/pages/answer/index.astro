@@ -52,7 +52,13 @@ const questions = (await getCollection('questions')).sort(
       var API = (apiEl && apiEl.dataset.api || '').replace(/\/+$/, '');
       var gate = document.getElementById('askGate');
       var form = document.getElementById('askForm');
-      fetch(API + '/api/me')
+      function apiHeaders() {
+        var h = { 'Content-Type': 'application/json' };
+        var t = localStorage.getItem('sid');
+        if (t) h['Authorization'] = 'Bearer ' + t;
+        return h;
+      }
+      fetch(API + '/api/me', { headers: apiHeaders() })
         .then(function (r) { return r.json(); })
         .then(function (d) {
           if (d && d.user) { form.hidden = false; wireForm(); }
@@ -81,7 +87,7 @@ const questions = (await getCollection('questions')).sort(
           try {
             var res = await fetch(API + '/api/submit', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: apiHeaders(),
               body: JSON.stringify({
                 type: 'answer',
                 questionTitle: fd.get('questionTitle'),
