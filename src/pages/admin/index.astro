@@ -1,0 +1,72 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { ASK_URL } from '../../config';
+---
+<Layout title="审核台 - 电梯问答社区">
+  <article class="qa-detail">
+    <h1>审核台</h1>
+    <p class="muted">待审核的提问与回答。通过 → 自动发布到网站；驳回 → 填写原因。</p>
+    <div id="adminBox">
+      <p class="muted">加载中…</p>
+    </div>
+  </article>
+  <script is:inline>
+    (function () {
+      var API = {JSON.stringify(ASK_URL)}.replace(/\/+$/, '');
+      var box = document.getElementById('adminBox');
+      fetch(API + '/api/me')
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (!d || !d.user) {
+            box.innerHTML = '<p class="muted">请先<a href="/login/?back=/admin/">登录</a>。</p>';
+            return;
+          }
+          if (d.user.role !== 'admin') {
+            box.innerHTML = '<p class="muted">无权限：审核台仅管理员可用。</p>';
+            return;
+          }
+          loadList();
+        })
+        .catch(function () { box.innerHTML = '<p class="muted">服务暂时不可用。</p>'; });
+
+      function loadList() {
+        fetch(API + '/api/admin/list')
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            var list = d.list || [];
+            if (!list.length) { box.innerHTML = '<p class="muted">没有待审核的提交。</p>'; return; }
+            box.innerHTML = list.map(function (it) {
+              var html = '<div class="sub-card">';
+              html += '<div class="sub-meta">#' + it.id + ' · ' + (it.type === 'question' ? '提问' : '回答：' + (it.question_title || '')) +
+                ' · 提交人：' + (it.nickname || it.phone) + ' · ' + (it.created_at || '').slice(0, 10) + '</div>';
+              html += '<div class="sub-content">' + it.content.replace(/</g, '&lt;') + '</div>';
+              html += '<div class="sub-actions">';
+              html += '<button class="btn" onclick="review(' + it.id + ', \'approve\')">通过并发布</button>';
+              html += '<button class="btn btn-danger" onclick="review(' + it.id + ', \'reject\')">驳回</button>';
+              html += '</div></div>';
+              return html;
+            }).join('');
+            window.review = function (id, action) {
+              var payload = { id: id, action: action };
+              if (action === 'reject') {
+                var reason = prompt('驳回原因（将展示给提交人）：', '内容不符合社区规范');
+                if (reason === null) return;
+                payload.rejectReason = reason;
+              }
+              fetch(API + '/api/admin/review', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+              })
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                  alert(d.ok ? d.message : (d.error || '操作失败'));
+                  if (d.ok) loadList();
+                });
+            };
+          })
+          .catch(function () { box.innerHTML = '<p class="muted">加载失败。</p>'; });
+      }
+    })();
+  </script>
+</Layout>

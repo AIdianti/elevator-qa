@@ -1,0 +1,60 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { ASK_URL } from '../../config';
+---
+<Layout title="忘记密码 - 电梯问答社区">
+  <article class="qa-detail">
+    <h1>忘记密码</h1>
+    <p class="muted">同时填写注册时的手机号和邮箱（两者匹配即验证身份，无需验证码），然后设置新密码。</p>
+    <form id="authForm" class="ask-form">
+      <label>手机号
+        <input type="tel" name="phone" required pattern="1[3-9][0-9]{9}" maxlength="11" />
+      </label>
+      <label>邮箱（须与注册时一致）
+        <input type="email" name="email" required maxlength="100" />
+      </label>
+      <label>新密码（6-72 位）
+        <input type="password" name="password" required minlength="6" maxlength="72" />
+      </label>
+      <label>确认新密码
+        <input type="password" name="password2" required minlength="6" maxlength="72" />
+      </label>
+      <div id="authResult" class="ask-result" hidden></div>
+      <button type="submit" class="btn" id="authSubmit" style="width:fit-content">重置密码</button>
+    </form>
+    <p class="muted" style="margin-top:14px"><a href="/login/">返回登录</a></p>
+  </article>
+  <script is:inline>
+    (function () {
+      var form = document.getElementById('authForm');
+      if (!form) return;
+      var result = document.getElementById('authResult');
+      var btn = document.getElementById('authSubmit');
+      var API = {JSON.stringify(ASK_URL)}.replace(/\/+$/, '');
+      form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        result.hidden = true;
+        btn.disabled = true;
+        btn.textContent = '提交中…';
+        var fd = new FormData(form);
+        try {
+          var res = await fetch(API + '/api/reset-password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              phone: fd.get('phone'), email: fd.get('email'),
+              password: fd.get('password'), password2: fd.get('password2'),
+            }),
+          });
+          var data = {};
+          try { data = await res.json(); } catch (e) {}
+          if (res.ok && data.ok) { result.textContent = '✅ ' + data.message; form.reset(); }
+          else { result.textContent = '❌ ' + (data.error || '重置失败，请重试'); }
+        } catch (err) { result.textContent = '❌ 网络错误，请稍后重试'; }
+        result.hidden = false;
+        btn.disabled = false;
+        btn.textContent = '重置密码';
+      });
+    })();
+  </script>
+</Layout>

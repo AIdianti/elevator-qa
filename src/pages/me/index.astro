@@ -1,0 +1,50 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { ASK_URL } from '../../config';
+---
+<Layout title="我的 - 电梯问答社区">
+  <article class="qa-detail">
+    <h1>我的</h1>
+    <div id="meBox">
+      <p class="muted">加载中…</p>
+    </div>
+  </article>
+  <script is:inline>
+    (function () {
+      var API = {JSON.stringify(ASK_URL)}.replace(/\/+$/, '');
+      var box = document.getElementById('meBox');
+      var statusLabel = { PENDING: '审核中', APPROVED: '已发布', REJECTED: '已驳回' };
+      var statusClass = { PENDING: 'ask-status s-pending', APPROVED: 'ask-status s-approved', REJECTED: 'ask-status s-rejected' };
+      fetch(API + '/api/me')
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (!d || !d.user) {
+            box.innerHTML = '<p class="muted">请先<a href="/login/?back=/me/">登录</a>，或<a href="/register/">注册账号</a>。</p>';
+            return;
+          }
+          var u = d.user;
+          fetch(API + '/api/my')
+            .then(function (r) { return r.json(); })
+            .then(function (m) {
+              var items = (m.list || []);
+              var html = '<p><b>' + (u.nickname || '用户') + '</b>（' + u.phone + '）';
+              if (u.role === 'admin') html += ' <span class="badge badge-featured">管理员</span>';
+              html += '</p><h2>我的提交（' + items.length + '）</h2>';
+              if (!items.length) html += '<p class="muted">还没有提交，去<a href="/ask/">提问</a>或<a href="/answer/">回答</a>吧。</p>';
+              items.forEach(function (it) {
+                var label = it.type === 'question' ? '提问' : '回答：' + (it.question_title || '');
+                html += '<div class="sub-card"><div class="sub-meta">' + label +
+                  ' · <span class="' + (statusClass[it.status] || '') + '">' + (statusLabel[it.status] || it.status) + '</span></div>' +
+                  '<div class="sub-content">' + it.content.replace(/</g, '&lt;') + '</div>';
+                if (it.status === 'REJECTED' && it.reject_reason) html += '<div class="sub-meta" style="color:#b91c1c">驳回原因：' + it.reject_reason + '</div>';
+                if (it.published_slug) html += '<div class="sub-meta"><a href="/questions/' + it.published_slug + '/">查看发布页</a></div>';
+                html += '</div>';
+              });
+              box.innerHTML = html;
+            })
+            .catch(function () { box.innerHTML = '<p class="muted">加载失败，请刷新重试。</p>'; });
+        })
+        .catch(function () { box.innerHTML = '<p class="muted">服务暂时不可用，请稍后重试。</p>'; });
+    })();
+  </script>
+</Layout>

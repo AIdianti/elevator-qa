@@ -8,86 +8,73 @@ import { ASK_URL } from '../../config';
 >
   <article class="qa-detail">
     <h1>提交问题</h1>
-    {ASK_URL ? (
-      <>
-        <p class="muted">
-          描述你遇到的电梯问题（维保、检验、故障、法规均可）。提交后管理员审核整理成文，认证答主解答。
-        </p>
-        <form id="askForm" class="ask-form">
-          <label>问题标题（4-100 字）
-            <input
-              type="text"
-              name="title"
-              required
-              minlength="4"
-              maxlength="100"
-              placeholder="例如：电梯门关不上是什么原因？"
-            />
-          </label>
-          <label>问题描述（10-5000 字）
-            <textarea
-              name="content"
-              rows="8"
-              required
-              minlength="10"
-              maxlength="5000"
-              placeholder="描述电梯品牌型号、故障现象、出现频率、已做过的检查……"
-            ></textarea>
-          </label>
-          <label>联系方式（选填，仅管理员可见）
-            <input type="text" name="contact" maxlength="100" placeholder="微信 / 邮箱 / 手机号" />
-          </label>
-          <p style="display:none" aria-hidden="true">
-            <input type="text" name="company" tabindex="-1" autocomplete="off" />
-          </p>
-          <div id="askResult" class="ask-result" hidden></div>
-          <button type="submit" class="btn" id="askSubmit" style="width:fit-content">提交问题</button>
-        </form>
-        <script is:inline>
-          (function () {
-            var form = document.getElementById('askForm');
-            if (!form) return;
-            var result = document.getElementById('askResult');
-            var btn = document.getElementById('askSubmit');
-            var ASK_URL = {JSON.stringify(ASK_URL)};
-            form.addEventListener('submit', async function (e) {
-              e.preventDefault();
-              result.hidden = true;
-              btn.disabled = true;
-              btn.textContent = '提交中…';
-              var fd = new FormData(form);
-              var payload = {
+    <div id="askGate">
+      <p class="muted">加载中…</p>
+    </div>
+  </article>
+  <script is:inline>
+    (function () {
+      var API = {JSON.stringify(ASK_URL)}.replace(/\/+$/, '');
+      var gate = document.getElementById('askGate');
+      fetch(API + '/api/me')
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (!d || !d.user) {
+            gate.innerHTML =
+              '<p class="muted">提交问题需要登录（注册只需手机号+邮箱，无需验证）。</p>' +
+              '<p style="margin-top:14px"><a class="btn" href="/login/?back=/ask/">登录</a>' +
+              ' <a class="btn btn-ghost" href="/register/">注册</a></p>';
+            return;
+          }
+          gate.innerHTML =
+            '<p class="muted">描述你遇到的电梯问题（维保、检验、故障、法规均可）。提交后管理员审核，通过后发布。</p>' +
+            '<form id="askForm" class="ask-form">' +
+            '<label>问题标题（4-100 字）<input type="text" name="title" required minlength="4" maxlength="100" placeholder="例如：电梯门关不上是什么原因？" /></label>' +
+            '<label>问题描述（10-5000 字）<textarea name="content" rows="8" required minlength="10" maxlength="5000" placeholder="描述电梯品牌型号、故障现象、出现频率、已做过的检查……"></textarea></label>' +
+            '<label>联系方式（选填，仅管理员可见）<input type="text" name="contact" maxlength="100" placeholder="微信 / 邮箱 / 手机号" /></label>' +
+            '<p style="display:none" aria-hidden="true"><input type="text" name="company" tabindex="-1" autocomplete="off" /></p>' +
+            '<div id="askResult" class="ask-result" hidden></div>' +
+            '<button type="submit" class="btn" id="askSubmit" style="width:fit-content">提交问题</button>' +
+            '</form>';
+          wireForm();
+        })
+        .catch(function () {
+          gate.innerHTML = '<p class="muted">服务暂时不可用，请稍后重试。</p>';
+        });
+
+      function wireForm() {
+        var form = document.getElementById('askForm');
+        var result = document.getElementById('askResult');
+        var btn = document.getElementById('askSubmit');
+        form.addEventListener('submit', async function (e) {
+          e.preventDefault();
+          result.hidden = true;
+          btn.disabled = true;
+          btn.textContent = '提交中…';
+          var fd = new FormData(form);
+          try {
+            var res = await fetch(API + '/api/submit', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                type: 'question',
                 title: fd.get('title'),
                 content: fd.get('content'),
                 contact: fd.get('contact'),
                 company: fd.get('company'),
-              };
-              try {
-                var res = await fetch(ASK_URL, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify(payload),
-                });
-                var data = {};
-                try { data = await res.json(); } catch (e) {}
-                if (res.ok && data.ok) {
-                  result.textContent = '✅ ' + (data.message || '提交成功');
-                  form.reset();
-                } else {
-                  result.textContent = '❌ ' + (data.message || '提交失败（' + res.status + '），请稍后重试');
-                }
-              } catch (err) {
-                result.textContent = '❌ 网络错误，请稍后重试';
-              }
-              result.hidden = false;
-              btn.disabled = false;
-              btn.textContent = '提交问题';
+              }),
             });
-          })();
-        </script>
-      </>
-    ) : (
-      <p class="muted">提问通道即将开放，敬请期待。</p>
-    )}
-  </article>
+            var data = {};
+            try { data = await res.json(); } catch (e) {}
+            if (res.ok && data.ok) { result.textContent = '✅ ' + data.message; form.reset(); }
+            else if (res.status === 401) { result.textContent = '❌ 请重新登录'; setTimeout(function () { location.href = '/login/?back=/ask/'; }, 1200); }
+            else { result.textContent = '❌ ' + (data.error || '提交失败（' + res.status + '），请稍后重试'); }
+          } catch (err) { result.textContent = '❌ 网络错误，请稍后重试'; }
+          result.hidden = false;
+          btn.disabled = false;
+          btn.textContent = '提交问题';
+        });
+      }
+    })();
+  </script>
 </Layout>

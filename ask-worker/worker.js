@@ -1,138 +1,460 @@
 /**
- * 电梯问答社区 · 用户提交通道 Worker
+ * 电梯问答社区 · 阶段三 Worker（账号体系 + 提交审核 + 自动发布）
  *
- * 功能：接收 /ask/（提问）与 /answer/（回答）页提交的内容
- *       → 在 GitHub 仓库创建 Issue → 管理员人工审核 → 审核通过后成文发布、关闭 Issue
+ * 依赖（Cloudflare 控制台配置）：
+ *   - D1 数据库绑定：env.DB（表结构见部署文档）
+ *   - 机密 GITHUB_TOKEN：GitHub 令牌，需 Issues: write + Contents: write
+ *   - 文本变量 SESSION_SECRET：随机串，用于签名登录 Cookie
  *
- * 内容安全红线：提问与回答一律管理员人工审核后发布，本 Worker 不自动发布任何内容。
- *
- * 部署步骤（详见《电梯问答网站-阶段二-提交通道部署.md》）：
- * 1. Cloudflare 控制台 → Workers 和 Pages → 创建 → Worker → 粘贴本文件 → 部署
- * 2. 设置 → 变量和机密 → 添加机密：GITHUB_TOKEN（GitHub 个人令牌，需 issues:write 权限）
- * 3. 若你的 GitHub 用户名不是 Aldianti，改下面的仓库名
+ * 规则：注册需手机号+邮箱+密码（无需验证）；登录用手机号+密码；
+ *       忘记密码 = 手机号+邮箱同时匹配即可设置新密码；
+ *       提问/回答一律管理员人工审核后发布（内容安全红线）。
  */
 
 const REPO = 'AIdianti/elevator-qa'; // 你的GitHub用户名/elevator-qa
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
 };
 
+const COOKIE_MAX_AGE = 7 * 24 * 3600; // 登录态 7 天
+
 export default {
   async fetch(request, env) {
-    // 跨域预检
-    if (request.method === 'OPTIONS') {
-      return new Response(null, { headers: CORS });
-    }
-    if (request.method !== 'POST') {
-      return new Response('Method Not Allowed', { status: 405, headers: CORS });
-    }
-    if (!env.GITHUB_TOKEN) {
-      return new Response('服务器未配置 GITHUB_TOKEN', { status: 500, headers: CORS });
-    }
+    if (request.method === 'OPTIONS') return new Response(null, { headers: CORS });
+    if (!env.DB) return json({ error: '服务器未配置数据库' }, 500, CORS);
 
-    let body;
+    const url = new URL(request.url);
+    const p = url.pathname;
     try {
-      body = await request.json();
+      if (p === '/api/register' && request.method === 'POST') return await register(request, env);
+      if (p === '/api/login' && request.method === 'POST') return await login(request, env);
+      if (p === '/api/logout' && request.method === 'POST') return logout();
+      if (p === '/api/me') return await me(request, env);
+      if (p === '/api/reset-password' && request.method === 'POST') return await resetPassword(request, env);
+      if (p === '/api/submit' && request.method === 'POST') return await submit(request, env);
+      if (p === '/api/my') return await my(request, env);
+      if (p === '/api/admin/list') return await adminList(request, env);
+      if (p === '/api/admin/review' && request.method === 'POST') return await adminReview(request, env);
+      return json({ error: 'Not Found' }, 404, CORS);
     } catch (e) {
-      return new Response('请求格式错误', { status: 400, headers: CORS });
+      return json({ error: '服务器错误' }, 500, CORS);
     }
-
-    // 蜜罐字段（隐藏字段被机器人填了就直接拒绝）
-    if (String(body.company || '').trim()) {
-      return Response.json({ ok: false, message: '提交失败，请重试' }, { headers: CORS });
-    }
-
-    const contact = String(body.contact || '').trim();
-    const type = body.type === 'answer' ? 'answer' : 'question';
-    const adminGuide =
-      '> 管理员操作：人工审核内容 → 整理成文（`src/content/questions/xxx.md`）→ push 发布 → 关闭本 Issue';
-
-    let issueTitle, issueBody;
-
-    if (type === 'question') {
-      const title = String(body.title || '').trim();
-      const content = String(body.content || '').trim();
-      if (title.length < 4 || title.length > 100) {
-        return new Response('标题长度需 4-100 字', { status: 400, headers: CORS });
-      }
-      if (content.length < 10 || content.length > 5000) {
-        return new Response('问题描述长度需 10-5000 字', { status: 400, headers: CORS });
-      }
-      issueTitle = '【提问】' + title;
-      issueBody = [
-        '## 用户问题',
-        '',
-        content,
-        '',
-        '---',
-        '**联系人**：' + (contact || '未填写'),
-        '**提交时间**：' + new Date().toISOString(),
-        '',
-        adminGuide,
-      ].join('\n');
-    } else {
-      const questionTitle = String(body.questionTitle || '').trim();
-      const questionUrl = String(body.questionUrl || '').trim();
-      const name = String(body.name || '').trim();
-      const cred = String(body.cred || '').trim();
-      const content = String(body.content || '').trim();
-      if (!questionTitle) {
-        return new Response('请选择要回答的问题', { status: 400, headers: CORS });
-      }
-      if (name.length < 1 || name.length > 50) {
-        return new Response('署名长度需 1-50 字', { status: 400, headers: CORS });
-      }
-      if (content.length < 10 || content.length > 5000) {
-        return new Response('回答长度需 10-5000 字', { status: 400, headers: CORS });
-      }
-      issueTitle = '【回答】' + questionTitle + '（' + name + '）';
-      issueBody = [
-        '## 对应问题',
-        '',
-        questionUrl ? '[' + questionTitle + '](' + questionUrl + ')' : questionTitle,
-        '',
-        '## 用户回答',
-        '',
-        content,
-        '',
-        '---',
-        '**署名**：' + name,
-        cred ? '**资质/经历**：' + cred : null,
-        '**联系人**：' + (contact || '未填写'),
-        '**提交时间**：' + new Date().toISOString(),
-        '',
-        adminGuide,
-      ]
-        .filter(Boolean)
-        .join('\n');
-    }
-
-    const res = await fetch('https://api.github.com/repos/' + REPO + '/issues', {
-      method: 'POST',
-      headers: {
-        // GitHub API 强制要求 User-Agent，缺失会直接 403
-        'User-Agent': 'elevator-qa-ask-worker',
-        Authorization: 'Bearer ' + env.GITHUB_TOKEN,
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        title: issueTitle,
-        body: issueBody,
-      }),
-    });
-
-    if (!res.ok) {
-      return new Response('提交失败（' + res.status + '），请联系管理员', { status: 502, headers: CORS });
-    }
-
-    return Response.json(
-      { ok: true, message: '提交成功！管理员审核后会整理成文发布' },
-      { headers: CORS }
-    );
   },
 };
+
+/* ---------- 工具 ---------- */
+
+function json(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...extraHeaders },
+  });
+}
+
+function withCors(headers = {}) {
+  return { ...CORS, ...headers };
+}
+
+async function readBody(request) {
+  try { return await request.json(); } catch (e) { return {}; }
+}
+
+function now() {
+  return new Date().toISOString();
+}
+
+function randomHex(bytes) {
+  const buf = new Uint8Array(bytes);
+  crypto.getRandomValues(buf);
+  return [...buf].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function hashPassword(password, saltHex) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const salt = new Uint8Array(saltHex.match(/../g).map((h) => parseInt(h, 16)));
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+    key,
+    256
+  );
+  return [...new Uint8Array(bits)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function hexToBytes(hex) {
+  return new Uint8Array(hex.match(/../g).map((h) => parseInt(h, 16)));
+}
+
+function safeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+async function hmacHex(data, secret) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(data));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function signSession(uid, env) {
+  const payload = btoa(JSON.stringify({ uid, exp: Date.now() + COOKIE_MAX_AGE * 1000 }))
+    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const sig = await hmacHex(payload, env.SESSION_SECRET);
+  return payload + '.' + sig;
+}
+
+async function verifySession(cookie, env) {
+  if (!cookie) return null;
+  const parts = cookie.split('.');
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  const expect = await hmacHex(payload, env.SESSION_SECRET);
+  if (!safeEqual(sig, expect)) return null;
+  try {
+    const data = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
+    if (!data.uid || !data.exp || data.exp < Date.now()) return null;
+    return data.uid;
+  } catch (e) { return null; }
+}
+
+function setCookieHeader(sid) {
+  return { 'Set-Cookie': 'sid=' + sid + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + COOKIE_MAX_AGE };
+}
+
+function clearCookieHeader() {
+  return { 'Set-Cookie': 'sid=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' };
+}
+
+function maskPhone(phone) {
+  return phone ? phone.slice(0, 3) + '****' + phone.slice(7) : '';
+}
+
+function maskEmail(email) {
+  if (!email) return '';
+  const at = email.indexOf('@');
+  if (at <= 1) return email;
+  return email[0] + '***' + email.slice(at);
+}
+
+function displayName(user) {
+  return user.nickname || maskPhone(user.phone);
+}
+
+async function getSessionUser(request, env) {
+  const cookie = (request.headers.get('Cookie') || '').match(/(?:^|;\s*)sid=([^;]+)/);
+  const uid = await verifySession(cookie ? cookie[1] : '', env);
+  if (!uid) return null;
+  return env.DB.prepare('SELECT * FROM users WHERE id=?').bind(uid).first();
+}
+
+function publicUser(u) {
+  return { id: u.id, phone: maskPhone(u.phone), email: maskEmail(u.email), nickname: u.nickname, role: u.role, created_at: u.created_at };
+}
+
+function base64FromUtf8(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
+}
+
+function utf8FromBase64(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+function slugifyTitle(title) {
+  const s = title.toLowerCase().replace(/[^\w一-鿿]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50);
+  return s || 'q' + Date.now();
+}
+
+function yamlQuote(v) {
+  return '"' + String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, ' ').trim() + '"';
+}
+
+async function gh(requestPath, options, env) {
+  const res = await fetch('https://api.github.com/repos/' + REPO + requestPath, {
+    method: (options && options.method) || 'GET',
+    headers: {
+      'User-Agent': 'elevator-qa-ask-worker',
+      Authorization: 'Bearer ' + env.GITHUB_TOKEN,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'Content-Type': 'application/json',
+    },
+    body: options && options.body ? JSON.stringify(options.body) : undefined,
+  });
+  return res;
+}
+
+/* ---------- 注册 / 登录 ---------- */
+
+async function register(request, env) {
+  const b = await readBody(request);
+  const phone = String(b.phone || '').trim();
+  const email = String(b.email || '').trim().toLowerCase();
+  const nickname = String(b.nickname || '').trim().slice(0, 30);
+  const pwd = String(b.password || '');
+  const pwd2 = String(b.password2 || '');
+
+  if (!/^1[3-9]\d{9}$/.test(phone)) return json({ error: '手机号格式不正确' }, 400, CORS);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: '邮箱格式不正确' }, 400, CORS);
+  if (pwd.length < 6 || pwd.length > 72) return json({ error: '密码长度需 6-72 位' }, 400, CORS);
+  if (pwd !== pwd2) return json({ error: '两次输入的密码不一致' }, 400, CORS);
+
+  const dup = await env.DB.prepare('SELECT id FROM users WHERE phone=? OR email=?').bind(phone, email).first();
+  if (dup) return json({ error: '该手机号或邮箱已被注册' }, 400, CORS);
+
+  const salt = randomHex(16);
+  const hash = await hashPassword(pwd, salt);
+  const count = await env.DB.prepare('SELECT COUNT(*) AS c FROM users').first();
+  const role = count.c === 0 ? 'admin' : 'user'; // 首个注册用户为管理员
+
+  const { meta } = await env.DB.prepare(
+    'INSERT INTO users(phone, email, nickname, password_hash, password_salt, role, status, created_at) VALUES(?,?,?,?,?,?,?,?)'
+  ).bind(phone, email, nickname, hash, salt, role, 'normal', now()).run();
+
+  const user = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(meta.last_row_id).first();
+  const sid = await signSession(user.id, env);
+  return json({ ok: true, message: '注册成功', user: publicUser(user) }, 200, withCors(setCookieHeader(sid)));
+}
+
+async function login(request, env) {
+  const b = await readBody(request);
+  const phone = String(b.phone || '').trim();
+  const pwd = String(b.password || '');
+  if (!/^1[3-9]\d{9}$/.test(phone) || !pwd) return json({ error: '手机号或密码不正确' }, 400, CORS);
+
+  const user = await env.DB.prepare('SELECT * FROM users WHERE phone=?').bind(phone).first();
+  if (!user) return json({ error: '手机号或密码不正确' }, 400, CORS);
+  if (user.status !== 'normal') return json({ error: '账号已被禁用' }, 403, CORS);
+
+  if (user.locked_until && user.locked_until > now()) {
+    return json({ error: '尝试次数过多，请 15 分钟后再试' }, 403, CORS);
+  }
+
+  const hash = await hashPassword(pwd, user.password_salt);
+  if (!safeEqual(hash, user.password_hash)) {
+    const fails = (user.login_fails || 0) + 1;
+    const locked = fails >= 5 ? new Date(Date.now() + 15 * 60 * 1000).toISOString() : null;
+    await env.DB.prepare('UPDATE users SET login_fails=?, locked_until=? WHERE id=?')
+      .bind(fails, locked, user.id).run();
+    return json({ error: fails >= 5 ? '尝试次数过多，账号已锁定 15 分钟' : '手机号或密码不正确' }, 400, CORS);
+  }
+
+  await env.DB.prepare('UPDATE users SET login_fails=0, locked_until=NULL WHERE id=?').bind(user.id).run();
+  const sid = await signSession(user.id, env);
+  return json({ ok: true, message: '登录成功', user: publicUser(user) }, 200, withCors(setCookieHeader(sid)));
+}
+
+function logout() {
+  return json({ ok: true }, 200, withCors(clearCookieHeader()));
+}
+
+async function me(request, env) {
+  const user = await getSessionUser(request, env);
+  return json({ user: user ? publicUser(user) : null }, 200, CORS);
+}
+
+async function resetPassword(request, env) {
+  const b = await readBody(request);
+  const phone = String(b.phone || '').trim();
+  const email = String(b.email || '').trim().toLowerCase();
+  const pwd = String(b.password || '');
+  const pwd2 = String(b.password2 || '');
+  if (!/^1[3-9]\d{9}$/.test(phone)) return json({ error: '手机号格式不正确' }, 400, CORS);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: '邮箱格式不正确' }, 400, CORS);
+  if (pwd.length < 6 || pwd.length > 72) return json({ error: '密码长度需 6-72 位' }, 400, CORS);
+  if (pwd !== pwd2) return json({ error: '两次输入的密码不一致' }, 400, CORS);
+
+  const user = await env.DB.prepare('SELECT * FROM users WHERE phone=? AND email=?').bind(phone, email).first();
+  if (!user) return json({ error: '手机号与邮箱不匹配，无法重置' }, 400, CORS);
+
+  const salt = randomHex(16);
+  const hash = await hashPassword(pwd, salt);
+  await env.DB.prepare('UPDATE users SET password_hash=?, password_salt=?, login_fails=0, locked_until=NULL WHERE id=?')
+    .bind(hash, salt, user.id).run();
+  return json({ ok: true, message: '密码已重置，请用新密码登录' }, 200, CORS);
+}
+
+/* ---------- 提交（需登录） ---------- */
+
+async function submit(request, env) {
+  const user = await getSessionUser(request, env);
+  if (!user) return json({ error: '请先登录' }, 401, CORS);
+
+  const b = await readBody(request);
+  if (String(b.company || '').trim()) return json({ error: '提交失败，请重试' }, 400, CORS);
+
+  const contact = String(b.contact || '').trim().slice(0, 100);
+  const type = b.type === 'answer' ? 'answer' : 'question';
+
+  if (type === 'question') {
+    const title = String(b.title || '').trim();
+    const content = String(b.content || '').trim();
+    if (title.length < 4 || title.length > 100) return json({ error: '标题长度需 4-100 字' }, 400, CORS);
+    if (content.length < 10 || content.length > 5000) return json({ error: '问题描述长度需 10-5000 字' }, 400, CORS);
+    await env.DB.prepare(
+      'INSERT INTO submissions(user_id, type, content, contact, status, created_at) VALUES(?,?,?,?,?,?)'
+    ).bind(user.id, 'question', '## 问题\n\n' + title + '\n\n' + content, contact, 'PENDING', now()).run();
+  } else {
+    const questionTitle = String(b.questionTitle || '').trim();
+    const questionUrl = String(b.questionUrl || '').trim();
+    const cred = String(b.cred || '').trim().slice(0, 200);
+    const content = String(b.content || '').trim();
+    if (!questionTitle) return json({ error: '请选择要回答的问题' }, 400, CORS);
+    if (content.length < 10 || content.length > 5000) return json({ error: '回答长度需 10-5000 字' }, 400, CORS);
+    await env.DB.prepare(
+      'INSERT INTO submissions(user_id, type, question_title, question_url, content, contact, status, created_at) VALUES(?,?,?,?,?,?,?,?)'
+    ).bind(user.id, 'answer', questionTitle, questionUrl, content, contact, 'PENDING', now()).run();
+  }
+  return json({ ok: true, message: '提交成功！管理员审核后会发布' }, 200, CORS);
+}
+
+async function my(request, env) {
+  const user = await getSessionUser(request, env);
+  if (!user) return json({ error: '请先登录' }, 401, CORS);
+  const rows = await env.DB.prepare(
+    'SELECT id, type, question_title, content, status, reject_reason, published_slug, created_at FROM submissions WHERE user_id=? ORDER BY id DESC LIMIT 50'
+  ).bind(user.id).all();
+  return json({ list: rows.results }, 200, CORS);
+}
+
+/* ---------- 管理审核（仅 admin） ---------- */
+
+async function requireAdmin(request, env) {
+  const user = await getSessionUser(request, env);
+  if (!user) return json({ error: '请先登录' }, 401, CORS);
+  if (user.role !== 'admin') return json({ error: '无权限' }, 403, CORS);
+  return user;
+}
+
+async function adminList(request, env) {
+  await requireAdmin(request, env);
+  const rows = await env.DB.prepare(
+    `SELECT s.id, s.type, s.question_title, s.content, s.status, s.created_at,
+            u.nickname, u.phone
+     FROM submissions s JOIN users u ON u.id = s.user_id
+     WHERE s.status='PENDING' ORDER BY s.id ASC LIMIT 100`
+  ).all();
+  return json({ list: rows.results.map((r) => ({ ...r, phone: maskPhone(r.phone) })) }, 200, CORS);
+}
+
+async function adminReview(request, env) {
+  await requireAdmin(request, env);
+  const b = await readBody(request);
+  const id = Number(b.id);
+  const action = b.action === 'approve' ? 'approve' : b.action === 'reject' ? 'reject' : null;
+  if (!id || !action) return json({ error: '参数错误' }, 400, CORS);
+
+  const sub = await env.DB.prepare('SELECT * FROM submissions WHERE id=?').bind(id).first();
+  if (!sub || sub.status !== 'PENDING') return json({ error: '该提交不存在或已处理' }, 400, CORS);
+  const user = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(sub.user_id).first();
+
+  if (action === 'reject') {
+    const reason = String(b.rejectReason || '').trim().slice(0, 200) || '内容不符合社区规范';
+    await env.DB.prepare('UPDATE submissions SET status=?, reject_reason=?, reviewed_at=? WHERE id=?')
+      .bind('REJECTED', reason, now(), id).run();
+    return json({ ok: true, message: '已驳回' }, 200, CORS);
+  }
+
+  // approve：自动发布
+  let published;
+  if (sub.type === 'question') {
+    published = await publishQuestion(sub, user, env);
+  } else {
+    published = await publishAnswer(sub, user, env);
+  }
+  if (!published.ok) return json({ error: published.error }, 502, CORS);
+
+  await env.DB.prepare('UPDATE submissions SET status=?, published_slug=?, reviewed_at=? WHERE id=?')
+    .bind('APPROVED', published.slug, now(), id).run();
+  return json({ ok: true, message: '已发布' }, 200, CORS);
+}
+
+async function publishQuestion(sub, user, env) {
+  const title = sub.content.split('\n').find((l) => l.startsWith('## 问题')) ? extractTitle(sub.content) : '未命名问题';
+  // content 格式：## 问题\n\n{title}\n\n{body}
+  const lines = sub.content.split('\n\n');
+  const bodyText = lines.slice(2).join('\n\n').trim();
+  const desc = bodyText.replace(/\s+/g, ' ').slice(0, 60);
+  const date = now().slice(0, 10);
+  const answer = displayName(user);
+  const md = [
+    '---',
+    'title: ' + yamlQuote(title),
+    'description: ' + yamlQuote(desc),
+    'tags: [用户提问]',
+    'difficulty: 基础',
+    'status: normal',
+    'answeredBy: ' + yamlQuote(answer),
+    'date: ' + date,
+    'related: []',
+    '---',
+    '',
+    '## 问题',
+    '',
+    bodyText,
+    '',
+    '## 答案',
+    '',
+    '> 认证答主整理中，欢迎提交回答。',
+    '',
+  ].join('\n');
+
+  const slug = slugifyTitle(title);
+  const path = 'src/content/questions/' + slug + '.md';
+  const res = await gh('/contents/' + path, {
+    method: 'PUT',
+    body: { message: '新增问答：' + title, content: base64FromUtf8(md) },
+  }, env);
+  if (res.status === 422) {
+    const res2 = await gh('/contents/' + path.replace('.md', '-' + sub.id + '.md'), {
+      method: 'PUT',
+      body: { message: '新增问答：' + title, content: base64FromUtf8(md) },
+    }, env);
+    if (!res2.ok) return { ok: false, error: '发布失败（' + res2.status + '）' };
+    return { ok: true, slug: slug + '-' + sub.id };
+  }
+  if (!res.ok) return { ok: false, error: '发布失败（' + res.status + '）' };
+  return { ok: true, slug };
+}
+
+function extractTitle(content) {
+  const m = content.match(/## 问题\s*\n\s*([^\n]+)/);
+  return m ? m[1].trim() : '未命名问题';
+}
+
+async function publishAnswer(sub, user, env) {
+  // 从 question_url 提取 slug：/questions/{slug}/
+  const m = sub.question_url && sub.question_url.match(/\/questions\/([^/]+)/);
+  const slug = m ? m[1] : null;
+  if (!slug) return { ok: false, error: '对应问题地址无效' };
+
+  const path = 'src/content/questions/' + slug + '.md';
+  const get = await gh('/contents/' + path, null, env);
+  if (get.status === 404) return { ok: false, error: '对应问题文件不存在，请联系管理员' };
+  if (!get.ok) return { ok: false, error: '读取问题文件失败（' + get.status + '）' };
+
+  const file = await get.json();
+  const oldContent = utf8FromBase64(file.content);
+  const append = '\n## 补充回答（' + displayName(user) + '）\n\n' + sub.content + '\n';
+  const newContent = oldContent + append;
+
+  const put = await gh('/contents/' + path, {
+    method: 'PUT',
+    body: { message: '补充回答：' + sub.question_title, content: base64FromUtf8(newContent), sha: file.sha },
+  }, env);
+  if (!put.ok) return { ok: false, error: '发布失败（' + put.status + '）' };
+  return { ok: true, slug };
+}

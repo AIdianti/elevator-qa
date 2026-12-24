@@ -1,5 +1,5 @@
 ---
-import { SITE_TITLE, SITE_DESCRIPTION } from '../config';
+import { SITE_TITLE, SITE_DESCRIPTION, ASK_URL } from '../config';
 import '../styles/global.css';
 
 interface Props {
@@ -29,7 +29,34 @@ const { title = SITE_TITLE, description = SITE_DESCRIPTION } = Astro.props;
           <a href="/knowledge/">知识库</a>
           <a href="/search/">搜索</a>
           <a href="/about/">关于</a>
+          <span id="userNav" class="user-nav"></span>
         </nav>
+        <script is:inline>
+          (function () {
+            var el = document.getElementById('userNav');
+            if (!el) return;
+            var API = {JSON.stringify(ASK_URL)}.replace(/\/+$/, '');
+            var render = function (html) { el.innerHTML = html; };
+            fetch(API + '/api/me')
+              .then(function (r) { return r.json(); })
+              .then(function (d) {
+                if (d && d.user) {
+                  var links = '<a href="/me/">' + (d.user.nickname || '我的') + '</a>';
+                  if (d.user.role === 'admin') links += '<a href="/admin/">审核</a>';
+                  links += '<a href="#" id="logoutBtn">退出</a>';
+                  render(links);
+                  var btn = document.getElementById('logoutBtn');
+                  if (btn) btn.addEventListener('click', function (e) {
+                    e.preventDefault();
+                    fetch(API + '/api/logout', { method: 'POST' }).then(function () { location.reload(); });
+                  });
+                } else {
+                  render('<a href="/login/">登录</a><a href="/register/">注册</a>');
+                }
+              })
+              .catch(function () { render('<a href="/login/">登录</a><a href="/register/">注册</a>'); });
+          })();
+        </script>
       </div>
     </header>
     <main class="container">
