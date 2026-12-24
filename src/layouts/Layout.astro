@@ -19,6 +19,7 @@ const { title = SITE_TITLE, description = SITE_DESCRIPTION } = Astro.props;
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   </head>
   <body>
+    <div id="apiBase" data-api={ASK_URL} hidden></div>
     <header class="site-header">
       <div class="container header-inner">
         <a class="logo" href="/">电梯问答<span class="logo-dot">.</span></a>
@@ -35,7 +36,8 @@ const { title = SITE_TITLE, description = SITE_DESCRIPTION } = Astro.props;
           (function () {
             var el = document.getElementById('userNav');
             if (!el) return;
-            var API = {JSON.stringify(ASK_URL)}.replace(/\/+$/, '');
+            var apiEl = document.getElementById('apiBase');
+            var API = (apiEl && apiEl.dataset.api || '').replace(/\/+$/, '');
             var render = function (html) { el.innerHTML = html; };
             fetch(API + '/api/me')
               .then(function (r) { return r.json(); })

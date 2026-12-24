@@ -1,6 +1,5 @@
 ---
 import Layout from '../../layouts/Layout.astro';
-import { ASK_URL } from '../../config';
 ---
 <Layout
   title="提交问题 - 电梯问答社区"
@@ -8,42 +7,45 @@ import { ASK_URL } from '../../config';
 >
   <article class="qa-detail">
     <h1>提交问题</h1>
-    <div id="askGate">
-      <p class="muted">加载中…</p>
+    <div id="askGate" hidden>
+      <p class="muted">提交问题需要登录（注册只需手机号+邮箱，无需验证）。</p>
+      <p style="margin-top:14px">
+        <a class="btn" href="/login/?back=/ask/">登录</a>
+        <a class="btn btn-ghost" href="/register/">注册</a>
+      </p>
     </div>
+    <form id="askForm" class="ask-form" hidden>
+      <label>问题标题（4-100 字）
+        <input type="text" name="title" required minlength="4" maxlength="100" placeholder="例如：电梯门关不上是什么原因？" />
+      </label>
+      <label>问题描述（10-5000 字）
+        <textarea name="content" rows="8" required minlength="10" maxlength="5000" placeholder="描述电梯品牌型号、故障现象、出现频率、已做过的检查……"></textarea>
+      </label>
+      <label>联系方式（选填，仅管理员可见）
+        <input type="text" name="contact" maxlength="100" placeholder="微信 / 邮箱 / 手机号" />
+      </label>
+      <p style="display:none" aria-hidden="true">
+        <input type="text" name="company" tabindex="-1" autocomplete="off" />
+      </p>
+      <div id="askResult" class="ask-result" hidden></div>
+      <button type="submit" class="btn" id="askSubmit" style="width:fit-content">提交问题</button>
+    </form>
   </article>
   <script is:inline>
     (function () {
-      var API = {JSON.stringify(ASK_URL)}.replace(/\/+$/, '');
+      var apiEl = document.getElementById('apiBase');
+      var API = (apiEl && apiEl.dataset.api || '').replace(/\/+$/, '');
       var gate = document.getElementById('askGate');
+      var form = document.getElementById('askForm');
       fetch(API + '/api/me')
         .then(function (r) { return r.json(); })
         .then(function (d) {
-          if (!d || !d.user) {
-            gate.innerHTML =
-              '<p class="muted">提交问题需要登录（注册只需手机号+邮箱，无需验证）。</p>' +
-              '<p style="margin-top:14px"><a class="btn" href="/login/?back=/ask/">登录</a>' +
-              ' <a class="btn btn-ghost" href="/register/">注册</a></p>';
-            return;
-          }
-          gate.innerHTML =
-            '<p class="muted">描述你遇到的电梯问题（维保、检验、故障、法规均可）。提交后管理员审核，通过后发布。</p>' +
-            '<form id="askForm" class="ask-form">' +
-            '<label>问题标题（4-100 字）<input type="text" name="title" required minlength="4" maxlength="100" placeholder="例如：电梯门关不上是什么原因？" /></label>' +
-            '<label>问题描述（10-5000 字）<textarea name="content" rows="8" required minlength="10" maxlength="5000" placeholder="描述电梯品牌型号、故障现象、出现频率、已做过的检查……"></textarea></label>' +
-            '<label>联系方式（选填，仅管理员可见）<input type="text" name="contact" maxlength="100" placeholder="微信 / 邮箱 / 手机号" /></label>' +
-            '<p style="display:none" aria-hidden="true"><input type="text" name="company" tabindex="-1" autocomplete="off" /></p>' +
-            '<div id="askResult" class="ask-result" hidden></div>' +
-            '<button type="submit" class="btn" id="askSubmit" style="width:fit-content">提交问题</button>' +
-            '</form>';
-          wireForm();
+          if (d && d.user) { form.hidden = false; wireForm(); }
+          else { gate.hidden = false; }
         })
-        .catch(function () {
-          gate.innerHTML = '<p class="muted">服务暂时不可用，请稍后重试。</p>';
-        });
+        .catch(function () { gate.hidden = false; });
 
       function wireForm() {
-        var form = document.getElementById('askForm');
         var result = document.getElementById('askResult');
         var btn = document.getElementById('askSubmit');
         form.addEventListener('submit', async function (e) {

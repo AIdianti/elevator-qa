@@ -12,7 +12,8 @@ import { ASK_URL } from '../../config';
   </article>
   <script is:inline>
     (function () {
-      var API = {JSON.stringify(ASK_URL)}.replace(/\/+$/, '');
+      var apiEl = document.getElementById('apiBase');
+      var API = (apiEl && apiEl.dataset.api || '').replace(/\/+$/, '');
       var box = document.getElementById('adminBox');
       fetch(API + '/api/me')
         .then(function (r) { return r.json(); })

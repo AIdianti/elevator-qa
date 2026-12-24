@@ -25,7 +25,8 @@ import { ASK_URL } from '../../config';
       if (!form) return;
       var result = document.getElementById('authResult');
       var btn = document.getElementById('authSubmit');
-      var API = {JSON.stringify(ASK_URL)}.replace(/\/+$/, '');
+      var apiEl = document.getElementById('apiBase');
+      var API = (apiEl && apiEl.dataset.api || '').replace(/\/+$/, '');
       var back = new URLSearchParams(location.search).get('back') || '/me/';
       form.addEventListener('submit', async function (e) {
         e.preventDefault();
