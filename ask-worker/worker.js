@@ -16,7 +16,7 @@ const REPO = 'AIdianti/elevator-qa'; // 你的GitHub用户名/elevator-qa
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
 const COOKIE_MAX_AGE = 7 * 24 * 3600; // 登录态 7 天
