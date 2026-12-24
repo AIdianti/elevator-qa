@@ -114,7 +114,8 @@ async function verifySession(cookie, env) {
   const parts = cookie.split('.');
   if (parts.length !== 2) return null;
   const [payload, sig] = parts;
-  const expect = await hmacHex(payload, env.SESSION_SECRET);
+  let expect;
+  try { expect = await hmacHex(payload, env.SESSION_SECRET); } catch (e) { return null; }
   if (!safeEqual(sig, expect)) return null;
   try {
     const data = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')));
@@ -255,7 +256,10 @@ async function login(request, env) {
   }
 
   await env.DB.prepare('UPDATE users SET login_fails=0, locked_until=NULL WHERE id=?').bind(user.id).run();
-  const sid = await signSession(user.id, env);
+  let sid;
+  try { sid = await signSession(user.id, env); } catch (e) {
+    return json({ error: '服务器未配置会话密钥（SESSION_SECRET），请联系管理员' }, 500, CORS);
+  }
   return json({ ok: true, message: '登录成功', user: publicUser(user) }, 200, withCors(setCookieHeader(sid)));
 }
 
