@@ -39,7 +39,6 @@ export default {
       if (p === '/api/my') return await my(request, env);
       if (p === '/api/admin/list') return await adminList(request, env);
       if (p === '/api/admin/review' && request.method === 'POST') return await adminReview(request, env);
-      if (p.startsWith('/media/') && request.method === 'GET') return await mediaGet(p, env);
       return json({ error: 'Not Found' }, 404, CORS);
     } catch (e) {
       return json({ error: '服务器错误' }, 500, CORS);
@@ -302,12 +301,11 @@ async function resetPassword(request, env) {
   return json({ ok: true, message: '密码已重置，请用新密码登录' }, 200, CORS);
 }
 
-/* ---------- 媒体上传（需登录，R2 存储） ---------- */
+/* ---------- 媒体上传（需登录，存 GitHub 仓库 public/media/） ---------- */
 
 async function upload(request, env) {
   const user = await getSessionUser(request, env);
   if (!user) return json({ error: '请先登录' }, 401, CORS);
-  if (!env.MEDIA) return json({ error: '服务器未配置媒体存储（MEDIA）' }, 500, CORS);
 
   let form;
   try { form = await request.formData(); } catch (e) { return json({ error: '请求格式错误' }, 400, CORS); }
@@ -321,26 +319,25 @@ async function upload(request, env) {
   if (file.size > 20 * 1024 * 1024) return json({ error: '单个文件不能超过 20MB' }, 400, CORS);
 
   const ext = isVid ? 'mp4' : (name.endsWith('.png') ? 'png' : 'jpg');
-  const key = user.id + '/' + crypto.randomUUID() + '.' + ext;
-  const contentType = isVid ? 'video/mp4' : (ext === 'png' ? 'image/png' : 'image/jpeg');
-  await env.MEDIA.put(key, file.stream ? file.stream() : file, { httpMetadata: { contentType } });
+  const filename = user.id + '-' + crypto.randomUUID() + '.' + ext;
+  const path = 'public/media/' + filename;
 
-  const origin = new URL(request.url).origin;
-  return json({ ok: true, url: origin + '/media/' + key }, 200, CORS);
+  const buf = await file.arrayBuffer();
+  const res = await gh('/contents/' + path, {
+    method: 'PUT',
+    body: { message: '上传媒体：' + filename, content: base64FromBytes(new Uint8Array(buf)) },
+  }, env);
+  if (!res.ok) return json({ error: '媒体上传失败（' + res.status + '），请稍后重试' }, 502, CORS);
+
+  return json({ ok: true, url: '/media/' + filename }, 200, CORS);
 }
 
-async function mediaGet(p, env) {
-  if (!env.MEDIA) return new Response('Not Found', { status: 404, headers: CORS });
-  const key = decodeURIComponent(p.slice('/media/'.length));
-  const obj = await env.MEDIA.get(key);
-  if (!obj) return new Response('Not Found', { status: 404, headers: CORS });
-  return new Response(obj.body, {
-    headers: {
-      ...CORS,
-      'Content-Type': obj.httpMetadata && obj.httpMetadata.contentType ? obj.httpMetadata.contentType : 'application/octet-stream',
-      'Cache-Control': 'public, max-age=86400',
-    },
-  });
+function base64FromBytes(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
 }
 
 function mediaToMd(media) {
