@@ -36,6 +36,11 @@ const questions = (await getCollection('questions')).sort(
       <label>资质/经历（选填，审核参考）
         <input type="text" name="cred" maxlength="200" placeholder="如：维保从业 8 年、持电梯修理证" />
       </label>
+      <label>图片 / 视频（选填）
+        <input type="file" id="mediaInput" multiple accept=".jpg,.jpeg,.png,.mp4" />
+        <span class="muted" style="font-size:12px">图片最多 5 张（jpg/jpeg/png）；视频最多 3 段（mp4，每段≤10 秒）；单文件≤20MB</span>
+      </label>
+      <div id="mediaPreview" class="media-preview"></div>
       <label>联系方式（选填，仅管理员可见）
         <input type="text" name="contact" maxlength="100" />
       </label>
@@ -70,6 +75,9 @@ const questions = (await getCollection('questions')).sort(
         var result = document.getElementById('askResult');
         var btn = document.getElementById('askSubmit');
         var sel = document.getElementById('qSelect');
+        var selectedMedia = [];
+        var mediaInput = document.getElementById('mediaInput');
+        var mediaPreview = document.getElementById('mediaPreview');
         var params = new URLSearchParams(location.search);
         var q = params.get('q');
         if (q && sel) {
@@ -77,14 +85,92 @@ const questions = (await getCollection('questions')).sort(
             if (sel.options[i].dataset.slug === q) { sel.selectedIndex = i; break; }
           }
         }
+
+        mediaInput.addEventListener('change', async function () {
+          var files = Array.from(mediaInput.files || []);
+          for (var i = 0; i < files.length; i++) {
+            var f = files[i];
+            var name = (f.name || '').toLowerCase();
+            var type = /\.(jpg|jpeg|png)$/.test(name) ? 'image' : (/\.mp4$/.test(name) ? 'video' : null);
+            if (!type) { alert('不支持的文件格式：' + f.name + '（仅 jpg/jpeg/png/mp4）'); continue; }
+            if (f.size > 20 * 1024 * 1024) { alert(f.name + ' 超过 20MB'); continue; }
+            var imgs = selectedMedia.filter(function (x) { return x.type === 'image'; }).length;
+            var vids = selectedMedia.filter(function (x) { return x.type === 'video'; }).length;
+            if (type === 'image' && imgs >= 5) { alert('图片最多 5 张'); continue; }
+            if (type === 'video' && vids >= 3) { alert('视频最多 3 段'); continue; }
+            if (type === 'video') {
+              var dur = await getVideoDuration(f);
+              if (dur === null) { alert(f.name + ' 无法读取，请换一个视频'); continue; }
+              if (dur > 10.5) { alert(f.name + ' 时长约 ' + Math.round(dur) + ' 秒，超过 10 秒限制'); continue; }
+            }
+            selectedMedia.push({ file: f, type: type });
+          }
+          mediaInput.value = '';
+          renderMediaPreview();
+        });
+
+        function getVideoDuration(file) {
+          return new Promise(function (resolve) {
+            var url = URL.createObjectURL(file);
+            var v = document.createElement('video');
+            v.preload = 'metadata';
+            v.onloadedmetadata = function () { URL.revokeObjectURL(url); resolve(v.duration); };
+            v.onerror = function () { URL.revokeObjectURL(url); resolve(null); };
+            v.src = url;
+          });
+        }
+
+        function renderMediaPreview() {
+          var html = '';
+          selectedMedia.forEach(function (m, idx) {
+            if (m.type === 'image') {
+              html += '<span class="media-item"><img src="' + URL.createObjectURL(m.file) + '" alt="图片" /><a href="#" data-idx="' + idx + '">移除</a></span>';
+            } else {
+              html += '<span class="media-item media-video">🎬 ' + m.file.name + '（mp4）<a href="#" data-idx="' + idx + '">移除</a></span>';
+            }
+          });
+          mediaPreview.innerHTML = html;
+          mediaPreview.querySelectorAll('a[data-idx]').forEach(function (a) {
+            a.addEventListener('click', function (e) {
+              e.preventDefault();
+              selectedMedia.splice(Number(a.dataset.idx), 1);
+              renderMediaPreview();
+            });
+          });
+        }
+
         form.addEventListener('submit', async function (e) {
           e.preventDefault();
           result.hidden = true;
           btn.disabled = true;
           btn.textContent = '提交中…';
-          var opt = sel.selectedOptions[0] || null;
           var fd = new FormData(form);
           try {
+            var media = [];
+            for (var i = 0; i < selectedMedia.length; i++) {
+              var m = selectedMedia[i];
+              var fd2 = new FormData();
+              fd2.append('file', m.file);
+              var uc = new AbortController();
+              var ut = setTimeout(function () { uc.abort(); }, 60000);
+              var upRes = await fetch(API + '/api/upload', {
+                method: 'POST',
+                headers: { Authorization: 'Bearer ' + (localStorage.getItem('sid') || '') },
+                body: fd2,
+                signal: uc.signal,
+              });
+              clearTimeout(ut);
+              var upData = {};
+              try { upData = await upRes.json(); } catch (e2) {}
+              if (!upRes.ok || !upData.ok) {
+                result.textContent = '❌ ' + (upData.error || ('媒体上传失败（' + upRes.status + '）'));
+                result.hidden = false; btn.disabled = false; btn.textContent = '提交回答'; return;
+              }
+              media.push({ type: m.type, url: upData.url });
+            }
+            var opt = sel.selectedOptions[0] || null;
+            var ctrl = new AbortController();
+            var timer = setTimeout(function () { ctrl.abort(); }, 15000);
             var res = await fetch(API + '/api/submit', {
               method: 'POST',
               headers: apiHeaders(),
@@ -96,14 +182,24 @@ const questions = (await getCollection('questions')).sort(
                 cred: fd.get('cred'),
                 contact: fd.get('contact'),
                 company: fd.get('company'),
+                media: media,
               }),
+              signal: ctrl.signal,
             });
+            clearTimeout(timer);
             var data = {};
-            try { data = await res.json(); } catch (e) {}
-            if (res.ok && data.ok) { result.textContent = '✅ ' + data.message; form.reset(); }
+            try { data = await res.json(); } catch (e2) {}
+            if (res.ok && data.ok) {
+              result.textContent = '✅ ' + data.message;
+              form.reset();
+              selectedMedia = [];
+              renderMediaPreview();
+            }
             else if (res.status === 401) { result.textContent = '❌ 请重新登录'; setTimeout(function () { location.href = '/login/?back=/answer/'; }, 1200); }
             else { result.textContent = '❌ ' + (data.error || '提交失败（' + res.status + '），请稍后重试'); }
-          } catch (err) { result.textContent = '❌ 网络错误，请稍后重试'; }
+          } catch (err) {
+            result.textContent = (err && err.name === 'AbortError') ? '❌ 网络超时，请检查网络后重试' : '❌ 网络错误，请稍后重试';
+          }
           result.hidden = false;
           btn.disabled = false;
           btn.textContent = '提交回答';

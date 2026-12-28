@@ -34,10 +34,12 @@ export default {
       if (p === '/api/logout' && request.method === 'POST') return logout();
       if (p === '/api/me') return await me(request, env);
       if (p === '/api/reset-password' && request.method === 'POST') return await resetPassword(request, env);
+      if (p === '/api/upload' && request.method === 'POST') return await upload(request, env);
       if (p === '/api/submit' && request.method === 'POST') return await submit(request, env);
       if (p === '/api/my') return await my(request, env);
       if (p === '/api/admin/list') return await adminList(request, env);
       if (p === '/api/admin/review' && request.method === 'POST') return await adminReview(request, env);
+      if (p.startsWith('/media/') && request.method === 'GET') return await mediaGet(p, env);
       return json({ error: 'Not Found' }, 404, CORS);
     } catch (e) {
       return json({ error: '服务器错误' }, 500, CORS);
@@ -300,6 +302,59 @@ async function resetPassword(request, env) {
   return json({ ok: true, message: '密码已重置，请用新密码登录' }, 200, CORS);
 }
 
+/* ---------- 媒体上传（需登录，R2 存储） ---------- */
+
+async function upload(request, env) {
+  const user = await getSessionUser(request, env);
+  if (!user) return json({ error: '请先登录' }, 401, CORS);
+  if (!env.MEDIA) return json({ error: '服务器未配置媒体存储（MEDIA）' }, 500, CORS);
+
+  let form;
+  try { form = await request.formData(); } catch (e) { return json({ error: '请求格式错误' }, 400, CORS); }
+  const file = form.get('file');
+  if (!file || typeof file === 'string') return json({ error: '未收到文件' }, 400, CORS);
+
+  const name = String(file.name || '').toLowerCase();
+  const isImg = /\.(jpg|jpeg|png)$/.test(name);
+  const isVid = /\.mp4$/.test(name);
+  if (!isImg && !isVid) return json({ error: '仅支持 jpg/jpeg/png 图片与 mp4 视频' }, 400, CORS);
+  if (file.size > 20 * 1024 * 1024) return json({ error: '单个文件不能超过 20MB' }, 400, CORS);
+
+  const ext = isVid ? 'mp4' : (name.endsWith('.png') ? 'png' : 'jpg');
+  const key = user.id + '/' + crypto.randomUUID() + '.' + ext;
+  const contentType = isVid ? 'video/mp4' : (ext === 'png' ? 'image/png' : 'image/jpeg');
+  await env.MEDIA.put(key, file.stream ? file.stream() : file, { httpMetadata: { contentType } });
+
+  const origin = new URL(request.url).origin;
+  return json({ ok: true, url: origin + '/media/' + key }, 200, CORS);
+}
+
+async function mediaGet(p, env) {
+  if (!env.MEDIA) return new Response('Not Found', { status: 404, headers: CORS });
+  const key = decodeURIComponent(p.slice('/media/'.length));
+  const obj = await env.MEDIA.get(key);
+  if (!obj) return new Response('Not Found', { status: 404, headers: CORS });
+  return new Response(obj.body, {
+    headers: {
+      ...CORS,
+      'Content-Type': obj.httpMetadata && obj.httpMetadata.contentType ? obj.httpMetadata.contentType : 'application/octet-stream',
+      'Cache-Control': 'public, max-age=86400',
+    },
+  });
+}
+
+function mediaToMd(media) {
+  if (!Array.isArray(media) || !media.length) return '';
+  return media
+    .map(function (m) {
+      if (!m || !m.url) return '';
+      return m.type === 'video'
+        ? '<video controls preload="metadata" style="max-width:100%;border-radius:8px" src="' + m.url + '"></video>'
+        : '![图片](' + m.url + ')';
+    })
+    .join('\n\n');
+}
+
 /* ---------- 提交（需登录） ---------- */
 
 async function submit(request, env) {
@@ -312,14 +367,25 @@ async function submit(request, env) {
   const contact = String(b.contact || '').trim().slice(0, 100);
   const type = b.type === 'answer' ? 'answer' : 'question';
 
+  // 媒体校验：图片 ≤5、视频 ≤3、仅本 Worker 域内的媒体地址
+  const mediaRaw = Array.isArray(b.media) ? b.media : [];
+  const media = mediaRaw.filter(
+    (m) => m && (m.type === 'image' || m.type === 'video') && typeof m.url === 'string' && m.url.includes('/media/')
+  );
+  const imgCount = media.filter((m) => m.type === 'image').length;
+  const vidCount = media.filter((m) => m.type === 'video').length;
+  if (imgCount > 5) return json({ error: '图片最多 5 张' }, 400, CORS);
+  if (vidCount > 3) return json({ error: '视频最多 3 段' }, 400, CORS);
+  const mediaJson = JSON.stringify(media);
+
   if (type === 'question') {
     const title = String(b.title || '').trim();
     const content = String(b.content || '').trim();
     if (title.length < 4 || title.length > 100) return json({ error: '标题长度需 4-100 字' }, 400, CORS);
     if (content.length < 10 || content.length > 5000) return json({ error: '问题描述长度需 10-5000 字' }, 400, CORS);
     await env.DB.prepare(
-      'INSERT INTO submissions(user_id, type, content, contact, status, created_at) VALUES(?,?,?,?,?,?)'
-    ).bind(user.id, 'question', '## 问题\n\n' + title + '\n\n' + content, contact, 'PENDING', now()).run();
+      'INSERT INTO submissions(user_id, type, content, contact, media_json, status, created_at) VALUES(?,?,?,?,?,?,?)'
+    ).bind(user.id, 'question', '## 问题\n\n' + title + '\n\n' + content, contact, mediaJson, 'PENDING', now()).run();
   } else {
     const questionTitle = String(b.questionTitle || '').trim();
     const questionUrl = String(b.questionUrl || '').trim();
@@ -328,8 +394,8 @@ async function submit(request, env) {
     if (!questionTitle) return json({ error: '请选择要回答的问题' }, 400, CORS);
     if (content.length < 10 || content.length > 5000) return json({ error: '回答长度需 10-5000 字' }, 400, CORS);
     await env.DB.prepare(
-      'INSERT INTO submissions(user_id, type, question_title, question_url, content, contact, status, created_at) VALUES(?,?,?,?,?,?,?,?)'
-    ).bind(user.id, 'answer', questionTitle, questionUrl, content, contact, 'PENDING', now()).run();
+      'INSERT INTO submissions(user_id, type, question_title, question_url, content, contact, media_json, status, created_at) VALUES(?,?,?,?,?,?,?,?,?)'
+    ).bind(user.id, 'answer', questionTitle, questionUrl, content, contact, mediaJson, 'PENDING', now()).run();
   }
   return json({ ok: true, message: '提交成功！管理员审核后会发布' }, 200, CORS);
 }
@@ -355,7 +421,7 @@ async function requireAdmin(request, env) {
 async function adminList(request, env) {
   await requireAdmin(request, env);
   const rows = await env.DB.prepare(
-    `SELECT s.id, s.type, s.question_title, s.content, s.status, s.created_at,
+    `SELECT s.id, s.type, s.question_title, s.content, s.media_json, s.status, s.created_at,
             u.nickname, u.phone
      FROM submissions s JOIN users u ON u.id = s.user_id
      WHERE s.status='PENDING' ORDER BY s.id ASC LIMIT 100`
@@ -382,11 +448,13 @@ async function adminReview(request, env) {
   }
 
   // approve：自动发布
+  let media = [];
+  try { media = JSON.parse(sub.media_json || '[]'); } catch (e) {}
   let published;
   if (sub.type === 'question') {
-    published = await publishQuestion(sub, user, env);
+    published = await publishQuestion(sub, user, media, env);
   } else {
-    published = await publishAnswer(sub, user, env);
+    published = await publishAnswer(sub, user, media, env);
   }
   if (!published.ok) return json({ error: published.error }, 502, CORS);
 
@@ -395,7 +463,7 @@ async function adminReview(request, env) {
   return json({ ok: true, message: '已发布' }, 200, CORS);
 }
 
-async function publishQuestion(sub, user, env) {
+async function publishQuestion(sub, user, media, env) {
   const title = sub.content.split('\n').find((l) => l.startsWith('## 问题')) ? extractTitle(sub.content) : '未命名问题';
   // content 格式：## 问题\n\n{title}\n\n{body}
   const lines = sub.content.split('\n\n');
@@ -403,7 +471,8 @@ async function publishQuestion(sub, user, env) {
   const desc = bodyText.replace(/\s+/g, ' ').slice(0, 60);
   const date = now().slice(0, 10);
   const answer = displayName(user);
-  const md = [
+  const mediaBlock = mediaToMd(media);
+  const mdParts = [
     '---',
     'title: ' + yamlQuote(title),
     'description: ' + yamlQuote(desc),
@@ -418,12 +487,10 @@ async function publishQuestion(sub, user, env) {
     '## 问题',
     '',
     bodyText,
-    '',
-    '## 答案',
-    '',
-    '> 认证答主整理中，欢迎提交回答。',
-    '',
-  ].join('\n');
+  ];
+  if (mediaBlock) mdParts.push('', mediaBlock);
+  mdParts.push('', '## 答案', '', '> 认证答主整理中，欢迎提交回答。', '');
+  const md = mdParts.join('\n');
 
   const slug = slugifyTitle(title);
   const path = 'src/content/questions/' + slug + '.md';
@@ -448,7 +515,7 @@ function extractTitle(content) {
   return m ? m[1].trim() : '未命名问题';
 }
 
-async function publishAnswer(sub, user, env) {
+async function publishAnswer(sub, user, media, env) {
   // 从 question_url 提取 slug：/questions/{slug}/
   const m = sub.question_url && sub.question_url.match(/\/questions\/([^/]+)/);
   const slug = m ? m[1] : null;
@@ -461,7 +528,8 @@ async function publishAnswer(sub, user, env) {
 
   const file = await get.json();
   const oldContent = utf8FromBase64(file.content);
-  const append = '\n## 补充回答（' + displayName(user) + '）\n\n' + sub.content + '\n';
+  const mediaBlock = mediaToMd(media);
+  const append = '\n## 补充回答（' + displayName(user) + '）\n\n' + sub.content + (mediaBlock ? '\n\n' + mediaBlock : '') + '\n';
   const newContent = oldContent + append;
 
   const put = await gh('/contents/' + path, {

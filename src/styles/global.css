@@ -231,6 +231,29 @@ h2 { font-size: 20px; margin: 32px 0 14px; }
 .s-approved { background: #dcfce7; color: #15803d; }
 .s-rejected { background: #fee2e2; color: #b91c1c; }
 
+/* 媒体选择与预览 */
+.media-preview { display: flex; flex-wrap: wrap; gap: 10px; }
+.media-item { display: inline-block; }
+.media-item img {
+  max-width: 120px;
+  max-height: 120px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  display: block;
+}
+.media-item a { font-size: 12px; color: var(--accent); }
+.media-video {
+  background: #f1f3f5;
+  border: 1px solid var(--border);
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  display: inline-block;
+}
+.sub-media { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.sub-media img { max-width: 160px; border-radius: 8px; border: 1px solid var(--border); }
+.sub-media video { max-width: 220px; border-radius: 8px; }
+
 /* 页脚 */
 .site-footer {
   border-top: 1px solid var(--border);

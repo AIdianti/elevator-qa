@@ -41,6 +41,8 @@ import { ASK_URL } from '../../config';
         btn.disabled = true;
         btn.textContent = '注册中…';
         var fd = new FormData(form);
+        var ctrl = new AbortController();
+        var timer = setTimeout(function () { ctrl.abort(); }, 15000);
         try {
           var res = await fetch(API + '/api/register', {
             method: 'POST',
@@ -49,7 +51,9 @@ import { ASK_URL } from '../../config';
               phone: fd.get('phone'), email: fd.get('email'),
               nickname: fd.get('nickname'), password: fd.get('password'), password2: fd.get('password2'),
             }),
+            signal: ctrl.signal,
           });
+          clearTimeout(timer);
           var data = {};
           try { data = await res.json(); } catch (e) {}
           if (res.ok && data.ok) {
@@ -57,7 +61,10 @@ import { ASK_URL } from '../../config';
             location.href = '/me/'; return;
           }
           result.textContent = '❌ ' + (data.error || '注册失败，请重试');
-        } catch (err) { result.textContent = '❌ 网络错误，请稍后重试'; }
+        } catch (err) {
+          clearTimeout(timer);
+          result.textContent = (err && err.name === 'AbortError') ? '❌ 网络超时，请检查网络后重试' : '❌ 网络错误，请稍后重试';
+        }
         result.hidden = false;
         btn.disabled = false;
         btn.textContent = '注册';

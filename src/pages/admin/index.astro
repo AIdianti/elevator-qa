@@ -47,6 +47,16 @@ import { ASK_URL } from '../../config';
               html += '<div class="sub-meta">#' + it.id + ' · ' + (it.type === 'question' ? '提问' : '回答：' + (it.question_title || '')) +
                 ' · 提交人：' + (it.nickname || it.phone) + ' · ' + (it.created_at || '').slice(0, 10) + '</div>';
               html += '<div class="sub-content">' + it.content.replace(/</g, '&lt;') + '</div>';
+              var media = [];
+              try { media = JSON.parse(it.media_json || '[]'); } catch (e) {}
+              if (media.length) {
+                html += '<div class="sub-media">';
+                media.forEach(function (m) {
+                  if (m.type === 'image') html += '<img src="' + m.url + '" alt="图片" />';
+                  else html += '<video controls preload="metadata" src="' + m.url + '"></video>';
+                });
+                html += '</div>';
+              }
               html += '<div class="sub-actions">';
               html += '<button class="btn" onclick="review(' + it.id + ', \'approve\')">通过并发布</button>';
               html += '<button class="btn btn-danger" onclick="review(' + it.id + ', \'reject\')">驳回</button>';
