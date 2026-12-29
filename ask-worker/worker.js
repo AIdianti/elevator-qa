@@ -403,6 +403,21 @@ async function submit(request, env) {
     const content = String(b.content || '').trim();
     if (!questionTitle) return json({ error: '请选择要回答的问题' }, 400, CORS);
     if (content.length < 10 || content.length > 5000) return json({ error: '回答长度需 10-5000 字' }, 400, CORS);
+    // 已确认回答的问题不可再回答（后端硬校验）
+    const qm = questionUrl && questionUrl.match(/\/questions\/([^/]+)/);
+    if (qm) {
+      try {
+        const qget = await gh('/contents/src/content/questions/' + qm[1] + '.md', null, env);
+        if (qget.ok) {
+          const qf = await qget.json();
+          const qc = utf8FromBase64(qf.content);
+          const answered =
+            qc.includes('## 补充回答（') ||
+            (qc.includes('## 答案') && !qc.includes('认证答主整理中'));
+          if (answered) return json({ error: '该问题已有确认回答，不能再回答' }, 400, CORS);
+        }
+      } catch (e) { /* 校验失败不阻塞提交，审核兜底 */ }
+    }
     await env.DB.prepare(
       'INSERT INTO submissions(user_id, type, question_title, question_url, content, contact, media_json, status, created_at) VALUES(?,?,?,?,?,?,?,?,?)'
     ).bind(user.id, 'answer', questionTitle, questionUrl, content, contact, mediaJson, 'PENDING', now()).run();

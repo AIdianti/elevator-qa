@@ -79,8 +79,14 @@ const giscusEnabled = Boolean(GISCUS.repo && GISCUS.repoId && GISCUS.categoryId)
   )}
 
   <section style="margin-top:24px">
-    <a class="btn" href={`/answer/?q=${q.id}`}>我来回答这个问题</a>
-    <span class="muted" style="margin-left:10px">注册、登录提交后经管理员审核发布</span>
+    {hasAnswer ? (
+      <span class="muted">该问题已有确认回答，不再接受新回答。</span>
+    ) : (
+      <>
+        <a class="btn" href={`/answer/?q=${q.id}`}>我来回答这个问题</a>
+        <span class="muted" style="margin-left:10px">注册、登录提交后经管理员审核发布</span>
+      </>
+    )}
   </section>
 
   <section>
