@@ -232,6 +232,10 @@ async function register(request, env) {
 
   const dup = await env.DB.prepare('SELECT id FROM users WHERE phone=? OR email=?').bind(phone, email).first();
   if (dup) return json({ error: '该手机号或邮箱已被注册' }, 400, CORS);
+  if (nickname) {
+    const ndup = await env.DB.prepare('SELECT id FROM users WHERE nickname=?').bind(nickname).first();
+    if (ndup) return json({ error: '该昵称已被使用，请换一个' }, 400, CORS);
+  }
 
   const salt = randomHex(16);
   const hash = await hashPassword(pwd, salt);
@@ -427,6 +431,8 @@ async function updateProfile(request, env) {
   const b = await readBody(request);
   const nickname = String(b.nickname || '').trim().slice(0, 30);
   if (!nickname) return json({ error: '昵称不能为空' }, 400, CORS);
+  const ndup = await env.DB.prepare('SELECT id FROM users WHERE nickname=? AND id != ?').bind(nickname, user.id).first();
+  if (ndup) return json({ error: '该昵称已被使用，请换一个' }, 400, CORS);
   await env.DB.prepare('UPDATE users SET nickname=? WHERE id=?').bind(nickname, user.id).run();
   const fresh = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(user.id).first();
   return json({ ok: true, message: '昵称已更新', user: publicUser(fresh) }, 200, CORS);
