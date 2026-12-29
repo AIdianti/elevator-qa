@@ -434,7 +434,7 @@ async function updateProfile(request, env) {
 async function adminPublished(request, env) {
   await requireAdmin(request, env);
   const rows = await env.DB.prepare(
-    "SELECT id, type, question_title, content, published_slug, created_at FROM submissions WHERE status='APPROVED' ORDER BY id DESC LIMIT 100"
+    "SELECT id, type, question_title, content, published_slug, status, created_at FROM submissions WHERE status IN ('APPROVED','DELETED') ORDER BY id DESC LIMIT 100"
   ).all();
   return json({ list: rows.results }, 200, CORS);
 }
@@ -458,8 +458,17 @@ async function adminDelete(request, env) {
     if (get.status === 404) { await markDeleted(); return json({ ok: true, message: '文件已不存在，记录已标记删除' }, 200, CORS); }
     if (!get.ok) return json({ error: '读取文件失败（' + get.status + '）' }, 502, CORS);
     const file = await get.json();
+    const qContent = utf8FromBase64(file.content);
+    const answered =
+      qContent.includes('## 补充回答（') ||
+      (qContent.includes('## 答案') && !qContent.includes('认证答主整理中'));
     const del = await gh('/contents/' + path, { method: 'DELETE', body: { message: '删除问答：' + sub.published_slug, sha: file.sha } }, env);
     if (!del.ok) return json({ error: '删除失败（' + del.status + '）' }, 502, CORS);
+    if (!answered) {
+      // 未回答的问题删除后，电梯币退回管理员
+      const adm = await env.DB.prepare("SELECT id FROM users WHERE role='admin' ORDER BY id ASC LIMIT 1").first();
+      if (adm && adm.id !== sub.user_id) await awardCoins(env, adm.id, 5, '删除未回答问题退回', id);
+    }
   } else {
     const path = 'src/content/questions/' + sub.published_slug + '.md';
     const get = await gh('/contents/' + path, null, env);
@@ -654,6 +663,11 @@ async function adminReview(request, env) {
   const amount = sub.type === 'question' ? -5 : 5;
   const reason = sub.type === 'question' ? '提问发布' : '回答发布';
   await awardCoins(env, sub.user_id, amount, reason, id);
+  if (sub.type === 'question') {
+    // 提问费归管理员（提问者与管理员同一人时净额为零，跳过）
+    const adm = await env.DB.prepare("SELECT id FROM users WHERE role='admin' ORDER BY id ASC LIMIT 1").first();
+    if (adm && adm.id !== sub.user_id) await awardCoins(env, adm.id, 5, '提问费收入', id);
+  }
   return json({ ok: true, message: sub.type === 'question' ? '已发布（提问者 -5 币）' : '已发布（回答者 +5 币）' }, 200, CORS);
 }
 

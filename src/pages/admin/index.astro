@@ -85,6 +85,7 @@ import { ASK_URL } from '../../config';
               var html = '<div class="sub-card">';
               html += '<div class="sub-meta">#' + it.id + ' · ' + (it.type === 'question' ? '提问' : '回答：' + (it.question_title || '')) +
                 ' · 提交人：' + (it.nickname || it.phone) + ' · ' + (it.created_at || '').slice(0, 10) + '</div>';
+              html += '<div class="sub-meta">电梯币：' + (it.type === 'question' ? '5' : '+5（回答者）') + '</div>';
               html += '<div class="sub-content">' + it.content.replace(/</g, '&lt;') + '</div>';
               var media = [];
               try { media = JSON.parse(it.media_json || '[]'); } catch (e) {}
@@ -134,9 +135,14 @@ import { ASK_URL } from '../../config';
             if (!list.length) html += '<p class="muted">暂无已发布内容。</p>';
             list.forEach(function (it) {
               var label = it.type === 'question' ? '提问：' + (it.question_title || it.published_slug) : '回答：' + (it.question_title || '');
-              html += '<div class="sub-card"><div class="sub-meta">#' + it.id + ' · ' + label + ' · ' + (it.created_at || '').slice(0, 10) + '</div>';
+              var st = it.status === 'DELETED'
+                ? ' <span class="ask-status s-deleted">已删除</span>'
+                : ' <span class="ask-status s-approved">已发布</span>';
+              html += '<div class="sub-card"><div class="sub-meta">#' + it.id + ' · ' + label + st + ' · ' + (it.created_at || '').slice(0, 10) + '</div>';
+              html += '<div class="sub-meta">电梯币：' + (it.type === 'question' ? '5' : '+5（回答者）') + '</div>';
               html += '<div class="sub-content">' + (it.content || '').replace(/</g, '&lt;').slice(0, 200) + '</div>';
-              html += '<div class="sub-actions"><button class="btn btn-danger" onclick="delContent(' + it.id + ')">删除</button>';
+              html += '<div class="sub-actions">';
+              if (it.status === 'APPROVED') html += '<button class="btn btn-danger" onclick="delContent(' + it.id + ')">删除</button>';
               if (it.published_slug) html += ' <a class="btn btn-ghost" href="/questions/' + it.published_slug + '/" target="_blank">查看</a>';
               html += '</div></div>';
             });
