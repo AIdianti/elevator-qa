@@ -239,12 +239,12 @@ import { ASK_URL } from '../../config';
           .then(function (d) {
             var list = d.list || [];
             if (!list.length) { lb.innerHTML = '<p class="muted">暂无币流水。</p>'; return; }
-            var html = '<table class="rank-table"><tr><th>时间</th><th>用户</th><th>变动</th><th>原因</th></tr>';
+            var html = '<div class="table-scroll"><table class="rank-table"><tr><th>时间</th><th>用户</th><th>变动</th><th>原因</th></tr>';
             list.forEach(function (l) {
               var sign = l.amount > 0 ? '+' : '';
               html += '<tr><td>' + (l.created_at || '').slice(0, 16).replace('T', ' ') + '</td><td>' + (l.nickname || l.phone) + '</td><td>' + sign + l.amount + '</td><td>' + l.reason + '</td></tr>';
             });
-            html += '</table>';
+            html += '</table></div>';
             lb.innerHTML = html;
           })
           .catch(function () { lb.innerHTML = '<p class="muted">加载失败。</p>'; });

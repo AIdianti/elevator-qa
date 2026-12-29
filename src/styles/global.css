@@ -132,6 +132,9 @@ h2 { font-size: 20px; margin: 32px 0 14px; }
   background: #f8fafc;
 }
 .prose a { color: var(--accent); }
+.prose img { max-width: 100%; height: auto; }
+.prose video { max-width: 100%; height: auto; }
+.table-scroll { overflow-x: auto; }
 
 .disclaimer {
   font-size: 12.5px;
@@ -302,13 +305,36 @@ h2 { font-size: 20px; margin: 32px 0 14px; }
 .site-footer p { margin: 4px 0; }
 
 @media (max-width: 600px) {
-  .hero { padding: 26px 18px; }
-  .hero-stats { gap: 16px; }
-  .qa-detail { padding: 18px; }
+  body { -webkit-text-size-adjust: 100%; }
+  .container { padding: 0 14px; }
   .header-inner {
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
     height: auto;
     padding: 10px 0;
   }
+  .site-nav { flex-wrap: wrap; justify-content: center; gap: 8px 14px; }
+  .site-nav a { font-size: 14px; }
+  .hero { padding: 24px 16px; }
+  .hero h1 { font-size: 22px; }
+  .hero-stats { flex-wrap: wrap; gap: 12px; }
+  .stat b { font-size: 20px; }
+  h1 { font-size: 22px; }
+  h2 { font-size: 18px; }
+  .qa-detail { padding: 16px 14px; }
+  .qa-detail h1 { font-size: 21px; }
+  .qcard { padding: 14px; }
+  .qcard-foot { flex-wrap: wrap; }
+  .card-badge { white-space: normal; text-align: right; }
+  .rank-table th, .rank-table td { padding: 6px 8px; font-size: 13px; }
+  .sub-actions { flex-wrap: wrap; }
+  .ask-form { gap: 12px; }
+  .ask-form textarea { font-size: 15px; }
+  .hero-actions { flex-wrap: wrap; }
+  .hero-actions .btn { flex: 1; text-align: center; }
+}
+@media (max-width: 400px) {
+  .site-nav { gap: 6px 10px; }
+  .hero-actions .btn { width: 100%; }
+  .meta { gap: 8px; }
 }

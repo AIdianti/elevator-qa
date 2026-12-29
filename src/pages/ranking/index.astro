@@ -21,12 +21,12 @@ import Layout from '../../layouts/Layout.astro';
         .then(function (d) {
           var list = d.list || [];
           if (!list.length) { box.innerHTML = '<p class="muted">还没有人有币，去提问或回答赚第一桶金吧。</p>'; return; }
-          var html = '<table class="rank-table"><tr><th>排名</th><th>用户</th><th>电梯币</th></tr>';
+          var html = '<div class="table-scroll"><table class="rank-table"><tr><th>排名</th><th>用户</th><th>电梯币</th></tr>';
           list.forEach(function (u, i) {
             var name = u.nickname || u.phone;
             html += '<tr><td>' + (i + 1) + '</td><td>' + name + '</td><td><span class="coins-num">' + u.coins + '</span></td></tr>';
           });
-          html += '</table>';
+          html += '</table></div>';
           box.innerHTML = html;
         })
         .catch(function () { box.innerHTML = '<p class="muted">加载失败，请稍后重试。</p>'; });
