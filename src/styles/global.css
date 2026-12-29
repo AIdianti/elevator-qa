@@ -230,6 +230,7 @@ h2 { font-size: 20px; margin: 32px 0 14px; }
 .s-pending { background: #fef3c7; color: #b45309; }
 .s-approved { background: #dcfce7; color: #15803d; }
 .s-rejected { background: #fee2e2; color: #b91c1c; }
+.s-deleted { background: #e5e7eb; color: #4b5563; }
 
 /* 媒体选择与预览 */
 .media-preview { display: flex; flex-wrap: wrap; gap: 10px; }

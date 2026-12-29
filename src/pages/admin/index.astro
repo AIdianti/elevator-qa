@@ -9,6 +9,7 @@ import { ASK_URL } from '../../config';
     <div id="adminBox">
       <p class="muted">加载中…</p>
     </div>
+    <div id="publishedBox"></div>
   </article>
   <script is:inline>
     (function () {
@@ -33,6 +34,7 @@ import { ASK_URL } from '../../config';
             return;
           }
           loadList();
+          loadPublished();
         })
         .catch(function () { box.innerHTML = '<p class="muted">服务暂时不可用。</p>'; });
 
@@ -83,6 +85,38 @@ import { ASK_URL } from '../../config';
             };
           })
           .catch(function () { box.innerHTML = '<p class="muted">加载失败。</p>'; });
+      }
+
+      function loadPublished() {
+        var pbox = document.getElementById('publishedBox');
+        fetch(API + '/api/admin/published', { headers: apiHeaders() })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            var list = d.list || [];
+            var html = '<h2>已发布内容（管理）</h2>';
+            if (!list.length) html += '<p class="muted">暂无已发布内容。</p>';
+            list.forEach(function (it) {
+              var label = it.type === 'question' ? '提问：' + (it.question_title || it.published_slug) : '回答：' + (it.question_title || '');
+              html += '<div class="sub-card"><div class="sub-meta">#' + it.id + ' · ' + label + ' · ' + (it.created_at || '').slice(0, 10) + '</div>';
+              html += '<div class="sub-content">' + (it.content || '').replace(/</g, '&lt;').slice(0, 200) + '</div>';
+              html += '<div class="sub-actions"><button class="btn btn-danger" onclick="delContent(' + it.id + ')">删除</button>';
+              if (it.published_slug) html += ' <a class="btn btn-ghost" href="/questions/' + it.published_slug + '/" target="_blank">查看</a>';
+              html += '</div></div>';
+            });
+            pbox.innerHTML = html;
+            window.delContent = function (id) {
+              if (!confirm('确定删除该内容？删除后不可恢复。')) return;
+              fetch(API + '/api/admin/delete', {
+                method: 'POST',
+                headers: apiHeaders(),
+                body: JSON.stringify({ id: id }),
+              }).then(function (r) { return r.json(); }).then(function (d) {
+                alert(d.ok ? '已删除' : (d.error || '删除失败'));
+                if (d.ok) loadPublished();
+              });
+            };
+          })
+          .catch(function () { pbox.innerHTML = '<p class="muted">加载失败。</p>'; });
       }
     })();
   </script>

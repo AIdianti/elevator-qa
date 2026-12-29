@@ -39,6 +39,8 @@ export default {
       if (p === '/api/my') return await my(request, env);
       if (p === '/api/admin/list') return await adminList(request, env);
       if (p === '/api/admin/review' && request.method === 'POST') return await adminReview(request, env);
+      if (p === '/api/admin/published') return await adminPublished(request, env);
+      if (p === '/api/admin/delete' && request.method === 'POST') return await adminDelete(request, env);
       if (p === '/api/ranking') return await ranking(env);
       if (p === '/api/update-profile' && request.method === 'POST') return await updateProfile(request, env);
       return json({ error: 'Not Found' }, 404, CORS);
@@ -425,6 +427,62 @@ async function updateProfile(request, env) {
   return json({ ok: true, message: '昵称已更新', user: publicUser(fresh) }, 200, CORS);
 }
 
+async function adminPublished(request, env) {
+  await requireAdmin(request, env);
+  const rows = await env.DB.prepare(
+    "SELECT id, type, question_title, content, published_slug, created_at FROM submissions WHERE status='APPROVED' ORDER BY id DESC LIMIT 100"
+  ).all();
+  return json({ list: rows.results }, 200, CORS);
+}
+
+async function adminDelete(request, env) {
+  await requireAdmin(request, env);
+  const b = await readBody(request);
+  const id = Number(b.id);
+  if (!id) return json({ error: '参数错误' }, 400, CORS);
+  const sub = await env.DB.prepare("SELECT * FROM submissions WHERE id=? AND status='APPROVED'").bind(id).first();
+  if (!sub) return json({ error: '该内容不存在或未发布' }, 400, CORS);
+  if (!sub.published_slug) return json({ error: '缺少发布信息' }, 400, CORS);
+
+  const markDeleted = async function () {
+    await env.DB.prepare("UPDATE submissions SET status='DELETED', reviewed_at=? WHERE id=?").bind(now(), id).run();
+  };
+
+  if (sub.type === 'question') {
+    const path = 'src/content/questions/' + sub.published_slug + '.md';
+    const get = await gh('/contents/' + path, null, env);
+    if (get.status === 404) { await markDeleted(); return json({ ok: true, message: '文件已不存在，记录已标记删除' }, 200, CORS); }
+    if (!get.ok) return json({ error: '读取文件失败（' + get.status + '）' }, 502, CORS);
+    const file = await get.json();
+    const del = await gh('/contents/' + path, { method: 'DELETE', body: { message: '删除问答：' + sub.published_slug, sha: file.sha } }, env);
+    if (!del.ok) return json({ error: '删除失败（' + del.status + '）' }, 502, CORS);
+  } else {
+    const path = 'src/content/questions/' + sub.published_slug + '.md';
+    const get = await gh('/contents/' + path, null, env);
+    if (get.status === 404) { await markDeleted(); return json({ ok: true, message: '问题文件已不存在，记录已标记删除' }, 200, CORS); }
+    if (!get.ok) return json({ error: '读取文件失败（' + get.status + '）' }, 502, CORS);
+    const file = await get.json();
+    const content = utf8FromBase64(file.content);
+    const anchor = '<!-- answer-' + id + ' -->';
+    const ai = content.indexOf(anchor);
+    if (ai === -1) return json({ error: '该回答无法精确定位（旧版本发布），可删除整篇问题或手动编辑文件' }, 400, CORS);
+    const afterAnchor = content.indexOf('\n', ai);
+    let end = content.length;
+    const nextAnchor = content.indexOf('<!-- answer-', afterAnchor + 1);
+    if (nextAnchor !== -1) end = nextAnchor;
+    else {
+      const nextHeading = content.indexOf('\n## ', afterAnchor + 1);
+      if (nextHeading !== -1) end = nextHeading + 1;
+    }
+    const newContent = content.slice(0, ai) + content.slice(end);
+    const put = await gh('/contents/' + path, { method: 'PUT', body: { message: '删除回答（#' + id + '）', content: base64FromUtf8(newContent), sha: file.sha } }, env);
+    if (!put.ok) return json({ error: '删除失败（' + put.status + '）' }, 502, CORS);
+  }
+
+  await markDeleted();
+  return json({ ok: true, message: '已删除' }, 200, CORS);
+}
+
 async function ranking(env) {
   let rows;
   try {
@@ -573,7 +631,7 @@ async function publishAnswer(sub, user, media, env) {
   const file = await get.json();
   const oldContent = utf8FromBase64(file.content);
   const mediaBlock = mediaToMd(media);
-  const append = '\n## 补充回答（' + displayName(user) + '）\n\n' + sub.content + (mediaBlock ? '\n\n' + mediaBlock : '') + '\n';
+  const append = '\n<!-- answer-' + sub.id + ' -->\n\n## 补充回答（' + displayName(user) + '）\n\n' + sub.content + (mediaBlock ? '\n\n' + mediaBlock : '') + '\n';
   const newContent = oldContent + append;
 
   const put = await gh('/contents/' + path, {
