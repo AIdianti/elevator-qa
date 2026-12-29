@@ -4,12 +4,19 @@ import type { CollectionEntry } from 'astro:content';
 type Question = CollectionEntry<'questions'>;
 
 const { question } = Astro.props;
-const { title, description, tags, difficulty, answeredBy, date, status } = question.data;
+const { title, description, tags, difficulty, answeredBy, askedBy, date, status } = question.data;
 const fmt = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
+const bodyText = question.body || '';
+const hasAnswer =
+  bodyText.includes('## 补充回答（') ||
+  (bodyText.includes('## 答案') && !bodyText.includes('认证答主整理中'));
+const am = bodyText.match(/## 补充回答（([^）]+)）/);
+const answerer = am ? am[1].trim() : hasAnswer ? answeredBy : '';
+const badgeText = hasAnswer ? (answerer || '答主') + ' +5币' : '暂无回答，等您来解答';
 ---
 <a class="qcard" href={`/questions/${question.id}/`}>
   <div class="qcard-head">
-    <span class="qcard-date">{fmt.format(date)}</span>
+    <span class="qcard-date">{fmt.format(date)} · 提问人：{askedBy || answeredBy}</span>
     {difficulty === '进阶' && <span class="badge badge-pro">进阶</span>}
     {status === 'featured' && <span class="badge badge-featured">精选</span>}
   </div>
@@ -19,6 +26,6 @@ const fmt = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', d
     <div class="tags">
       {tags.map((tag) => <span class="tag">{tag}</span>)}
     </div>
-    <span class="qcard-author">答主：{answeredBy}</span>
+    <span class={`card-badge${hasAnswer ? ' has' : ''}`}>{badgeText}</span>
   </div>
 </a>

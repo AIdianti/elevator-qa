@@ -45,6 +45,7 @@ export default {
       if (p === '/api/admin/articles') return await adminArticles(request, env);
       if (p === '/api/admin/article') return await adminArticleGet(request, env);
       if (p === '/api/admin/article-save' && request.method === 'POST') return await adminArticleSave(request, env);
+      if (p === '/api/admin/ledger') return await adminLedger(request, env);
       if (p === '/api/ranking') return await ranking(env);
       if (p === '/api/update-profile' && request.method === 'POST') return await updateProfile(request, env);
       return json({ error: 'Not Found' }, 404, CORS);
@@ -498,7 +499,7 @@ async function adminDelete(request, env) {
 
 /* 管理员直接发布问答（不涉及电梯币） */
 async function adminPostQa(request, env) {
-  await requireAdmin(request, env);
+  const adm = await requireAdmin(request, env);
   const b = await readBody(request);
   const title = String(b.title || '').trim();
   const content = String(b.content || '').trim();
@@ -518,6 +519,7 @@ async function adminPostQa(request, env) {
     'tags: [' + tags.map(yamlQuote).join(', ') + ']',
     'difficulty: ' + difficulty,
     'status: normal',
+    'askedBy: ' + yamlQuote(displayName(adm)),
     'answeredBy: ' + yamlQuote(answeredBy),
     'date: ' + date,
     'related: []',
@@ -582,6 +584,17 @@ async function adminArticleSave(request, env) {
   }, env);
   if (!put.ok) return json({ error: '保存失败（' + put.status + '）' }, 502, CORS);
   return json({ ok: true, message: '已保存，1-2 分钟后网站更新' }, 200, CORS);
+}
+
+async function adminLedger(request, env) {
+  await requireAdmin(request, env);
+  let rows;
+  try {
+    rows = await env.DB.prepare(
+      "SELECT l.amount, l.reason, l.created_at, u.nickname, u.phone FROM coin_ledger l JOIN users u ON u.id = l.user_id ORDER BY l.id DESC LIMIT 100"
+    ).all();
+  } catch (e) { rows = { results: [] }; }
+  return json({ list: rows.results.map((r) => ({ ...r, phone: maskPhone(r.phone) })) }, 200, CORS);
 }
 
 async function ranking(env) {
@@ -678,7 +691,7 @@ async function publishQuestion(sub, user, media, env) {
   const bodyText = lines.slice(2).join('\n\n').trim();
   const desc = bodyText.replace(/\s+/g, ' ').slice(0, 60);
   const date = now().slice(0, 10);
-  const answer = displayName(user);
+  const asker = displayName(user);
   const mediaBlock = mediaToMd(media);
   const mdParts = [
     '---',
@@ -687,7 +700,8 @@ async function publishQuestion(sub, user, media, env) {
     'tags: [用户提问]',
     'difficulty: 基础',
     'status: normal',
-    'answeredBy: ' + yamlQuote(answer),
+    'askedBy: ' + yamlQuote(asker),
+    'answeredBy: ""',
     'date: ' + date,
     'related: []',
     '---',

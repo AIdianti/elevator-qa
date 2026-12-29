@@ -10,6 +10,7 @@ const questions = defineCollection({
     tags: z.array(z.string()).default([]),
     difficulty: z.enum(['基础', '进阶']).default('基础'),
     status: z.enum(['featured', 'normal']).default('normal'),
+    askedBy: z.string().optional(),
     answeredBy: z.string().default('认证答主'),
     date: z.coerce.date(),
     related: z.array(z.string()).default([]),

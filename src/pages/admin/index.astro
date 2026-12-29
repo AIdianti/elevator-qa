@@ -46,6 +46,11 @@ import { ASK_URL } from '../../config';
     <textarea id="articleMd" rows="14" style="width:100%;font-family:monospace;font-size:13px;padding:10px;border:1px solid var(--border);border-radius:8px;box-sizing:border-box"></textarea>
     <div id="articleResult" class="ask-result" hidden></div>
     <button class="btn" id="articleSave" style="width:fit-content;margin-top:10px">保存</button>
+
+    <h2 style="margin-top:28px">币流水查询（全部记录）</h2>
+    <div id="ledgerBox">
+      <p class="muted">加载中…</p>
+    </div>
   </article>
   <script is:inline>
     (function () {
@@ -72,6 +77,7 @@ import { ASK_URL } from '../../config';
           loadList();
           loadPublished();
           loadArticles();
+          loadLedger();
         })
         .catch(function () { box.innerHTML = '<p class="muted">服务暂时不可用。</p>'; });
 
@@ -225,6 +231,24 @@ import { ASK_URL } from '../../config';
         });
       });
       loadArticles();
+
+      function loadLedger() {
+        var lb = document.getElementById('ledgerBox');
+        fetch(API + '/api/admin/ledger', { headers: apiHeaders() })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            var list = d.list || [];
+            if (!list.length) { lb.innerHTML = '<p class="muted">暂无币流水。</p>'; return; }
+            var html = '<table class="rank-table"><tr><th>时间</th><th>用户</th><th>变动</th><th>原因</th></tr>';
+            list.forEach(function (l) {
+              var sign = l.amount > 0 ? '+' : '';
+              html += '<tr><td>' + (l.created_at || '').slice(0, 16).replace('T', ' ') + '</td><td>' + (l.nickname || l.phone) + '</td><td>' + sign + l.amount + '</td><td>' + l.reason + '</td></tr>';
+            });
+            html += '</table>';
+            lb.innerHTML = html;
+          })
+          .catch(function () { lb.innerHTML = '<p class="muted">加载失败。</p>'; });
+      }
     })();
   </script>
 </Layout>
