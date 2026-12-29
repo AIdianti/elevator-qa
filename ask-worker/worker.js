@@ -425,7 +425,7 @@ async function ranking(env) {
 
 /* 电梯币发放（纯虚拟积分，无现金价值；每日全平台上限 5000） */
 async function awardCoins(env, userId, amount, reason, refId) {
-  if (!amount || amount <= 0) return;
+  if (!amount) return;
   try {
     const today = await env.DB.prepare(
       "SELECT COALESCE(SUM(amount),0) AS s FROM coin_ledger WHERE amount > 0 AND date(created_at) = date('now')"
@@ -489,9 +489,10 @@ async function adminReview(request, env) {
 
   await env.DB.prepare('UPDATE submissions SET status=?, published_slug=?, reviewed_at=? WHERE id=?')
     .bind('APPROVED', published.slug, now(), id).run();
-  const award = sub.type === 'question' ? 10 : 20;
-  await awardCoins(env, sub.user_id, award, sub.type === 'question' ? '提问发布' : '回答发布', id);
-  return json({ ok: true, message: '已发布（奖励 ' + award + ' 电梯币）' }, 200, CORS);
+  const amount = sub.type === 'question' ? -5 : 5;
+  const reason = sub.type === 'question' ? '提问发布' : '回答发布';
+  await awardCoins(env, sub.user_id, amount, reason, id);
+  return json({ ok: true, message: sub.type === 'question' ? '已发布（提问者 -5 币）' : '已发布（回答者 +5 币）' }, 200, CORS);
 }
 
 async function publishQuestion(sub, user, media, env) {
