@@ -41,6 +41,10 @@ export default {
       if (p === '/api/admin/review' && request.method === 'POST') return await adminReview(request, env);
       if (p === '/api/admin/published') return await adminPublished(request, env);
       if (p === '/api/admin/delete' && request.method === 'POST') return await adminDelete(request, env);
+      if (p === '/api/admin/post-qa' && request.method === 'POST') return await adminPostQa(request, env);
+      if (p === '/api/admin/articles') return await adminArticles(request, env);
+      if (p === '/api/admin/article') return await adminArticleGet(request, env);
+      if (p === '/api/admin/article-save' && request.method === 'POST') return await adminArticleSave(request, env);
       if (p === '/api/ranking') return await ranking(env);
       if (p === '/api/update-profile' && request.method === 'POST') return await updateProfile(request, env);
       return json({ error: 'Not Found' }, 404, CORS);
@@ -481,6 +485,94 @@ async function adminDelete(request, env) {
 
   await markDeleted();
   return json({ ok: true, message: '已删除' }, 200, CORS);
+}
+
+/* 管理员直接发布问答（不涉及电梯币） */
+async function adminPostQa(request, env) {
+  await requireAdmin(request, env);
+  const b = await readBody(request);
+  const title = String(b.title || '').trim();
+  const content = String(b.content || '').trim();
+  const answer = String(b.answer || '').trim();
+  if (title.length < 4 || title.length > 100) return json({ error: '标题长度需 4-100 字' }, 400, CORS);
+  if (content.length < 10 || content.length > 5000) return json({ error: '问题内容长度需 10-5000 字' }, 400, CORS);
+  if (answer.length < 1 || answer.length > 10000) return json({ error: '请填写答案内容' }, 400, CORS);
+  const description = String(b.description || '').trim().slice(0, 100) || content.replace(/\s+/g, ' ').slice(0, 60);
+  const tags = Array.isArray(b.tags) ? b.tags.map(String).filter(Boolean).slice(0, 5) : [];
+  const difficulty = b.difficulty === '进阶' ? '进阶' : '基础';
+  const answeredBy = String(b.answeredBy || '').trim().slice(0, 50) || '管理员';
+  const date = now().slice(0, 10);
+  const md = [
+    '---',
+    'title: ' + yamlQuote(title),
+    'description: ' + yamlQuote(description),
+    'tags: [' + tags.map(yamlQuote).join(', ') + ']',
+    'difficulty: ' + difficulty,
+    'status: normal',
+    'answeredBy: ' + yamlQuote(answeredBy),
+    'date: ' + date,
+    'related: []',
+    '---',
+    '',
+    '## 问题',
+    '',
+    content,
+    '',
+    '## 答案',
+    '',
+    answer,
+    '',
+  ].join('\n');
+  const slug = slugifyTitle(title);
+  let path = 'src/content/questions/' + slug + '.md';
+  let res = await gh('/contents/' + path, { method: 'PUT', body: { message: '管理员发布问答：' + title, content: base64FromUtf8(md) } }, env);
+  if (res.status === 422) {
+    path = 'src/content/questions/' + slug + '-' + Date.now() + '.md';
+    res = await gh('/contents/' + path, { method: 'PUT', body: { message: '管理员发布问答：' + title, content: base64FromUtf8(md) } }, env);
+  }
+  if (!res.ok) return json({ error: '发布失败（' + res.status + '）' }, 502, CORS);
+  return json({ ok: true, message: '已发布', slug: path.replace('src/content/questions/', '').replace('.md', '') }, 200, CORS);
+}
+
+/* 知识库管理（不涉及电梯币） */
+async function adminArticles(request, env) {
+  await requireAdmin(request, env);
+  const res = await gh('/contents/src/content/articles', null, env);
+  if (!res.ok) return json({ error: '读取知识库失败（' + res.status + '）' }, 502, CORS);
+  const list = await res.json();
+  const items = (Array.isArray(list) ? list : [])
+    .filter(function (f) { return f.type === 'file' && f.name.endsWith('.md'); })
+    .map(function (f) { return f.name.replace(/\.md$/, ''); });
+  return json({ list: items }, 200, CORS);
+}
+
+async function adminArticleGet(request, env) {
+  await requireAdmin(request, env);
+  const url = new URL(request.url);
+  const slug = (url.searchParams.get('slug') || '').trim();
+  if (!slug) return json({ error: '缺少参数' }, 400, CORS);
+  const res = await gh('/contents/src/content/articles/' + slug + '.md', null, env);
+  if (!res.ok) return json({ error: '读取失败（' + res.status + '）' }, 502, CORS);
+  const file = await res.json();
+  return json({ ok: true, md: utf8FromBase64(file.content), sha: file.sha }, 200, CORS);
+}
+
+async function adminArticleSave(request, env) {
+  await requireAdmin(request, env);
+  const b = await readBody(request);
+  const slug = String(b.slug || '').trim();
+  const md = String(b.md || '');
+  if (!slug || md.length < 10) return json({ error: '参数错误' }, 400, CORS);
+  if (!md.startsWith('---')) return json({ error: '请保留文件开头的 --- 格式头' }, 400, CORS);
+  const res = await gh('/contents/src/content/articles/' + slug + '.md', null, env);
+  if (!res.ok) return json({ error: '读取原文件失败（' + res.status + '）' }, 502, CORS);
+  const file = await res.json();
+  const put = await gh('/contents/src/content/articles/' + slug + '.md', {
+    method: 'PUT',
+    body: { message: '更新知识库：' + slug, content: base64FromUtf8(md), sha: file.sha },
+  }, env);
+  if (!put.ok) return json({ error: '保存失败（' + put.status + '）' }, 502, CORS);
+  return json({ ok: true, message: '已保存，1-2 分钟后网站更新' }, 200, CORS);
 }
 
 async function ranking(env) {

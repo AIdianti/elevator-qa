@@ -10,6 +10,42 @@ import { ASK_URL } from '../../config';
       <p class="muted">加载中…</p>
     </div>
     <div id="publishedBox"></div>
+
+    <h2 style="margin-top:28px">管理员发布问答（不涉及电梯币）</h2>
+    <form id="postQaForm" class="ask-form" style="margin-bottom:8px">
+      <label>标题
+        <input type="text" name="title" required minlength="4" maxlength="100" placeholder="问题标题" />
+      </label>
+      <label>描述（选填，显示在卡片上）
+        <input type="text" name="description" maxlength="100" />
+      </label>
+      <label>标签（逗号分隔，选填）
+        <input type="text" name="tags" placeholder="如：维保, 法规" />
+      </label>
+      <label>难度
+        <select name="difficulty"><option>基础</option><option>进阶</option></select>
+      </label>
+      <label>署名（发布时显示）
+        <input type="text" name="answeredBy" value="管理员" maxlength="50" />
+      </label>
+      <label>问题内容
+        <textarea name="content" rows="6" required minlength="10" maxlength="5000"></textarea>
+      </label>
+      <label>答案内容
+        <textarea name="answer" rows="8" required minlength="1" maxlength="10000"></textarea>
+      </label>
+      <div id="postQaResult" class="ask-result" hidden></div>
+      <button type="submit" class="btn" style="width:fit-content">发布</button>
+    </form>
+
+    <h2 style="margin-top:28px">知识库编辑（不涉及电梯币）</h2>
+    <p class="muted">选择文章 → 修改内容（请保留文件开头的 --- 格式头）→ 保存。1-2 分钟后网站更新。</p>
+    <select id="articleSelect" style="margin-bottom:10px;padding:8px;border:1px solid var(--border);border-radius:8px">
+      <option value="">选择文章…</option>
+    </select>
+    <textarea id="articleMd" rows="14" style="width:100%;font-family:monospace;font-size:13px;padding:10px;border:1px solid var(--border);border-radius:8px;box-sizing:border-box"></textarea>
+    <div id="articleResult" class="ask-result" hidden></div>
+    <button class="btn" id="articleSave" style="width:fit-content;margin-top:10px">保存</button>
   </article>
   <script is:inline>
     (function () {
@@ -35,6 +71,7 @@ import { ASK_URL } from '../../config';
           }
           loadList();
           loadPublished();
+          loadArticles();
         })
         .catch(function () { box.innerHTML = '<p class="muted">服务暂时不可用。</p>'; });
 
@@ -118,6 +155,70 @@ import { ASK_URL } from '../../config';
           })
           .catch(function () { pbox.innerHTML = '<p class="muted">加载失败。</p>'; });
       }
+
+      // 管理员发布问答
+      var pqForm = document.getElementById('postQaForm');
+      if (pqForm) pqForm.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        var r = document.getElementById('postQaResult');
+        r.hidden = true;
+        var fd = new FormData(pqForm);
+        var tags = String(fd.get('tags') || '').split(/[,，]/).map(function (s) { return s.trim(); }).filter(Boolean);
+        try {
+          var res = await fetch(API + '/api/admin/post-qa', {
+            method: 'POST',
+            headers: apiHeaders(),
+            body: JSON.stringify({
+              title: fd.get('title'), description: fd.get('description'), tags: tags,
+              difficulty: fd.get('difficulty'), answeredBy: fd.get('answeredBy'),
+              content: fd.get('content'), answer: fd.get('answer'),
+            }),
+          });
+          var d = {};
+          try { d = await res.json(); } catch (e2) {}
+          r.textContent = d.ok
+            ? '✅ ' + d.message + '（1-2 分钟后上线：/questions/' + d.slug + '/）'
+            : '❌ ' + (d.error || '发布失败');
+          if (d.ok) pqForm.reset();
+        } catch (err) { r.textContent = '❌ 网络错误，请稍后重试'; }
+        r.hidden = false;
+      });
+
+      // 知识库管理
+      var as = document.getElementById('articleSelect');
+      var amd = document.getElementById('articleMd');
+      var aRes = document.getElementById('articleResult');
+      function loadArticles() {
+        fetch(API + '/api/admin/articles', { headers: apiHeaders() })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            var list = d.list || [];
+            as.innerHTML = '<option value="">选择文章…</option>' + list.map(function (s) {
+              return '<option value="' + s + '">' + s + '</option>';
+            }).join('');
+          });
+      }
+      as.addEventListener('change', function () {
+        var slug = as.value;
+        if (!slug) { amd.value = ''; return; }
+        fetch(API + '/api/admin/article?slug=' + encodeURIComponent(slug), { headers: apiHeaders() })
+          .then(function (r) { return r.json(); })
+          .then(function (d) { amd.value = d.md || (d.error || ''); });
+      });
+      var aSave = document.getElementById('articleSave');
+      aSave.addEventListener('click', function () {
+        var slug = as.value;
+        if (!slug) { alert('请先选择文章'); return; }
+        fetch(API + '/api/admin/article-save', {
+          method: 'POST',
+          headers: apiHeaders(),
+          body: JSON.stringify({ slug: slug, md: amd.value }),
+        }).then(function (r) { return r.json(); }).then(function (d) {
+          aRes.textContent = d.ok ? '✅ ' + d.message : '❌ ' + (d.error || '保存失败');
+          aRes.hidden = false;
+        });
+      });
+      loadArticles();
     })();
   </script>
 </Layout>
