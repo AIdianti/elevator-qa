@@ -36,6 +36,7 @@ import { ASK_URL } from '../../config';
               var items = (m.list || []);
               var html = '<p><b>' + (u.nickname || '用户') + '</b>（' + u.phone + '）';
               if (u.role === 'admin') html += ' <span class="badge badge-featured">管理员</span>';
+              html += ' <span class="coins-line">电梯币余额：<span class="coins-num">' + (m.coins || 0) + '</span></span>';
               html += '</p><h2>我的提交（' + items.length + '）</h2>';
               if (!items.length) html += '<p class="muted">还没有提交，去<a href="/ask/">提问</a>或<a href="/answer/">回答</a>吧。</p>';
               items.forEach(function (it) {
@@ -47,6 +48,13 @@ import { ASK_URL } from '../../config';
                 if (it.published_slug) html += '<div class="sub-meta"><a href="/questions/' + it.published_slug + '/">查看发布页</a></div>';
                 html += '</div>';
               });
+              if (m.ledger && m.ledger.length) {
+                html += '<h2>币流水</h2>';
+                m.ledger.forEach(function (l) {
+                  var sign = l.amount > 0 ? '+' : '';
+                  html += '<div class="sub-card"><div class="sub-meta">' + sign + l.amount + ' 币 · ' + l.reason + ' · ' + (l.created_at || '').slice(0, 10) + '</div></div>';
+                });
+              }
               box.innerHTML = html;
             })
             .catch(function () { box.innerHTML = '<p class="muted">加载失败，请刷新重试。</p>'; });

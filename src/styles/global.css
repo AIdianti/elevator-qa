@@ -250,6 +250,12 @@ h2 { font-size: 20px; margin: 32px 0 14px; }
   font-size: 13px;
   display: inline-block;
 }
+.coins-line { font-size: 14px; margin-left: 6px; }
+.coins-num { color: var(--accent); font-weight: 700; }
+.rank-table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+.rank-table th,
+.rank-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 14px; }
+.rank-table th { color: var(--muted); font-weight: 500; }
 .sub-media { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .sub-media img { max-width: 160px; border-radius: 8px; border: 1px solid var(--border); }
 .sub-media video { max-width: 220px; border-radius: 8px; }

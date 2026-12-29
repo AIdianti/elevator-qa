@@ -1,0 +1,35 @@
+---
+import Layout from '../../layouts/Layout.astro';
+---
+<Layout title="电梯币排行榜 - 电梯问答社区" description="社区电梯币排行榜——虚拟积分，纯荣誉展示，无现金价值。">
+  <article class="qa-detail">
+    <h1>电梯币排行榜</h1>
+    <p class="muted">
+      电梯币为社区虚拟积分（<b>无现金价值，不可兑换</b>）：提问发布 +10 币，回答发布 +20 币，审核通过自动发放。
+    </p>
+    <div id="rankBox">
+      <p class="muted">加载中…</p>
+    </div>
+  </article>
+  <script is:inline>
+    (function () {
+      var apiEl = document.getElementById('apiBase');
+      var API = (apiEl && apiEl.dataset.api || '').replace(/\/+$/, '');
+      var box = document.getElementById('rankBox');
+      fetch(API + '/api/ranking')
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          var list = d.list || [];
+          if (!list.length) { box.innerHTML = '<p class="muted">还没有人有币，去提问或回答赚第一桶金吧。</p>'; return; }
+          var html = '<table class="rank-table"><tr><th>排名</th><th>用户</th><th>电梯币</th></tr>';
+          list.forEach(function (u, i) {
+            var name = u.nickname || u.phone;
+            html += '<tr><td>' + (i + 1) + '</td><td>' + name + '</td><td><span class="coins-num">' + u.coins + '</span></td></tr>';
+          });
+          html += '</table>';
+          box.innerHTML = html;
+        })
+        .catch(function () { box.innerHTML = '<p class="muted">加载失败，请稍后重试。</p>'; });
+    })();
+  </script>
+</Layout>

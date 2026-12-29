@@ -39,6 +39,7 @@ export default {
       if (p === '/api/my') return await my(request, env);
       if (p === '/api/admin/list') return await adminList(request, env);
       if (p === '/api/admin/review' && request.method === 'POST') return await adminReview(request, env);
+      if (p === '/api/ranking') return await ranking(env);
       return json({ error: 'Not Found' }, 404, CORS);
     } catch (e) {
       return json({ error: '服务器错误' }, 500, CORS);
@@ -163,7 +164,7 @@ async function getSessionUser(request, env) {
 }
 
 function publicUser(u) {
-  return { id: u.id, phone: maskPhone(u.phone), email: maskEmail(u.email), nickname: u.nickname, role: u.role, created_at: u.created_at };
+  return { id: u.id, phone: maskPhone(u.phone), email: maskEmail(u.email), nickname: u.nickname, role: u.role, coins: u.coins || 0, created_at: u.created_at };
 }
 
 function base64FromUtf8(str) {
@@ -403,7 +404,38 @@ async function my(request, env) {
   const rows = await env.DB.prepare(
     'SELECT id, type, question_title, content, status, reject_reason, published_slug, created_at FROM submissions WHERE user_id=? ORDER BY id DESC LIMIT 50'
   ).bind(user.id).all();
-  return json({ list: rows.results }, 200, CORS);
+  let ledger = { results: [] };
+  try {
+    ledger = await env.DB.prepare(
+      'SELECT amount, reason, created_at FROM coin_ledger WHERE user_id=? ORDER BY id DESC LIMIT 20'
+    ).bind(user.id).all();
+  } catch (e) { /* coin_ledger 未建时忽略 */ }
+  return json({ list: rows.results, ledger: ledger.results, coins: user.coins || 0 }, 200, CORS);
+}
+
+async function ranking(env) {
+  let rows;
+  try {
+    rows = await env.DB.prepare(
+      'SELECT id, nickname, phone, coins FROM users WHERE coins > 0 ORDER BY coins DESC LIMIT 50'
+    ).all();
+  } catch (e) { rows = { results: [] }; }
+  return json({ list: rows.results.map((r) => ({ ...r, phone: maskPhone(r.phone) })) }, 200, CORS);
+}
+
+/* 电梯币发放（纯虚拟积分，无现金价值；每日全平台上限 5000） */
+async function awardCoins(env, userId, amount, reason, refId) {
+  if (!amount || amount <= 0) return;
+  try {
+    const today = await env.DB.prepare(
+      "SELECT COALESCE(SUM(amount),0) AS s FROM coin_ledger WHERE amount > 0 AND date(created_at) = date('now')"
+    ).first();
+    if ((today && today.s || 0) + amount > 5000) return; // 超每日上限不发放
+    await env.DB.prepare(
+      'INSERT INTO coin_ledger(user_id, amount, reason, ref_id, created_at) VALUES(?,?,?,?,?)'
+    ).bind(userId, amount, reason, refId, now()).run();
+    await env.DB.prepare('UPDATE users SET coins = coins + ? WHERE id=?').bind(amount, userId).run();
+  } catch (e) { /* 流水表未建时忽略，不影响发布 */ }
 }
 
 /* ---------- 管理审核（仅 admin） ---------- */
@@ -457,7 +489,9 @@ async function adminReview(request, env) {
 
   await env.DB.prepare('UPDATE submissions SET status=?, published_slug=?, reviewed_at=? WHERE id=?')
     .bind('APPROVED', published.slug, now(), id).run();
-  return json({ ok: true, message: '已发布' }, 200, CORS);
+  const award = sub.type === 'question' ? 10 : 20;
+  await awardCoins(env, sub.user_id, award, sub.type === 'question' ? '提问发布' : '回答发布', id);
+  return json({ ok: true, message: '已发布（奖励 ' + award + ' 电梯币）' }, 200, CORS);
 }
 
 async function publishQuestion(sub, user, media, env) {
