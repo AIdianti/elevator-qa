@@ -20,6 +20,7 @@ const { title = SITE_TITLE, description = SITE_DESCRIPTION } = Astro.props;
   </head>
   <body>
     <div id="apiBase" data-api={ASK_URL} hidden></div>
+    <script is:inline src="/media-utils.js"></script>
     <header class="site-header">
       <div class="container header-inner">
         <a class="logo" href="/">电梯问答<span class="logo-dot">.</span></a>

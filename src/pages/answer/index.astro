@@ -103,7 +103,8 @@ const questions = (await getCollection('questions')).sort(
               if (dur === null) { alert(f.name + ' 无法读取，请换一个视频'); continue; }
               if (dur > 10.5) { alert(f.name + ' 时长约 ' + Math.round(dur) + ' 秒，超过 10 秒限制'); continue; }
             }
-            selectedMedia.push({ file: f, type: type });
+            var cf = await (window.compressMedia ? window.compressMedia(f, type) : f);
+            selectedMedia.push({ file: cf, type: type });
           }
           mediaInput.value = '';
           renderMediaPreview();
