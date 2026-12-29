@@ -251,6 +251,21 @@ h2 { font-size: 20px; margin: 32px 0 14px; }
   font-size: 13px;
   display: inline-block;
 }
+.answer-badge {
+  display: inline-block;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--muted);
+  background: #f1f3f5;
+  border: 1px solid var(--border);
+  padding: 4px 12px;
+  border-radius: 999px;
+}
+.answer-badge.has {
+  color: #15803d;
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
 .coins-line { font-size: 14px; margin-left: 6px; }
 .coins-num { color: var(--accent); font-weight: 700; }
 .rank-table { width: 100%; border-collapse: collapse; margin-top: 6px; }

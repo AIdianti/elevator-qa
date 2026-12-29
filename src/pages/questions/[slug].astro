@@ -15,6 +15,17 @@ const related = all
   .filter((o) => o.id !== q.id && o.data.tags.some((t) => q.data.tags.includes(t)))
   .slice(0, 3);
 const { Content } = await render(q);
+
+// 回答状态：已确认回答 → "答主昵称 +5币"；未确认 → "暂无回答，等您来解答"
+const bodyText = q.body || '';
+const questionPart = bodyText.split('## 答案')[0] || '';
+const hasMedia = /!\[[^\]]*\]\([^)]+\)/.test(questionPart);
+const hasAnswer =
+  bodyText.includes('## 补充回答（') ||
+  (bodyText.includes('## 答案') && !bodyText.includes('认证答主整理中'));
+const am = bodyText.match(/## 补充回答（([^）]+)）/);
+const answerer = am ? am[1].trim() : hasAnswer ? q.data.answeredBy || '答主' : '';
+const badgeText = hasAnswer ? answerer + ' +5币' : '暂无回答，等您来解答';
 const fmt = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
 const giscusEnabled = Boolean(GISCUS.repo && GISCUS.repoId && GISCUS.categoryId);
 ---
@@ -31,9 +42,25 @@ const giscusEnabled = Boolean(GISCUS.repo && GISCUS.repoId && GISCUS.categoryId)
         </div>
       </div>
     </header>
-    <div class="prose">
-      <Content />
+    <div class="qa-media-zone">
+      <div class="prose">
+        <Content />
+      </div>
+      <span id="answerBadge" class={`answer-badge${hasAnswer ? ' has' : ''}`}>{badgeText}</span>
     </div>
+    <script is:inline>
+      (function () {
+        var img = document.querySelector('.qa-media-zone .prose img');
+        var badge = document.getElementById('answerBadge');
+        if (!img || !badge) return;
+        var wrap = document.createElement('span');
+        wrap.style.cssText = 'position:relative;display:inline-block;';
+        img.parentElement.insertBefore(wrap, img);
+        wrap.appendChild(img);
+        wrap.appendChild(badge);
+        badge.style.cssText = 'position:absolute;right:8px;bottom:8px;margin:0;';
+      })();
+    </script>
     <div class="disclaimer">
       免责声明：本页内容由认证答主整理，仅供参考，不构成专业意见。电梯维保、检验与应急处置请遵循现行国家标准、法规、检验规则及电梯制造单位要求。
     </div>
