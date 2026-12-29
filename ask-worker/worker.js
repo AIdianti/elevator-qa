@@ -40,6 +40,7 @@ export default {
       if (p === '/api/admin/list') return await adminList(request, env);
       if (p === '/api/admin/review' && request.method === 'POST') return await adminReview(request, env);
       if (p === '/api/ranking') return await ranking(env);
+      if (p === '/api/update-profile' && request.method === 'POST') return await updateProfile(request, env);
       return json({ error: 'Not Found' }, 404, CORS);
     } catch (e) {
       return json({ error: '服务器错误' }, 500, CORS);
@@ -413,11 +414,22 @@ async function my(request, env) {
   return json({ list: rows.results, ledger: ledger.results, coins: user.coins || 0 }, 200, CORS);
 }
 
+async function updateProfile(request, env) {
+  const user = await getSessionUser(request, env);
+  if (!user) return json({ error: '请先登录' }, 401, CORS);
+  const b = await readBody(request);
+  const nickname = String(b.nickname || '').trim().slice(0, 30);
+  if (!nickname) return json({ error: '昵称不能为空' }, 400, CORS);
+  await env.DB.prepare('UPDATE users SET nickname=? WHERE id=?').bind(nickname, user.id).run();
+  const fresh = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(user.id).first();
+  return json({ ok: true, message: '昵称已更新', user: publicUser(fresh) }, 200, CORS);
+}
+
 async function ranking(env) {
   let rows;
   try {
     rows = await env.DB.prepare(
-      'SELECT id, nickname, phone, coins FROM users WHERE coins > 0 ORDER BY coins DESC LIMIT 50'
+      "SELECT id, nickname, phone, coins FROM users WHERE coins > 0 AND role != 'admin' ORDER BY coins DESC LIMIT 50"
     ).all();
   } catch (e) { rows = { results: [] }; }
   return json({ list: rows.results.map((r) => ({ ...r, phone: maskPhone(r.phone) })) }, 200, CORS);

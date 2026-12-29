@@ -34,20 +34,29 @@ import { ASK_URL } from '../../config';
             .then(function (r) { return r.json(); })
             .then(function (m) {
               var items = (m.list || []);
-              var html = '<p><b>' + (u.nickname || '用户') + '</b>（' + u.phone + '）';
-              if (u.role === 'admin') html += ' <span class="badge badge-featured">管理员</span>';
-              html += ' <span class="coins-line">电梯币余额：<span class="coins-num">' + (m.coins || 0) + '</span></span>';
-              html += '</p><h2>我的提交（' + items.length + '）</h2>';
-              if (!items.length) html += '<p class="muted">还没有提交，去<a href="/ask/">提问</a>或<a href="/answer/">回答</a>吧。</p>';
-              items.forEach(function (it) {
+              function renderItem(it) {
                 var label = it.type === 'question' ? '提问' : '回答：' + (it.question_title || '');
-                html += '<div class="sub-card"><div class="sub-meta">' + label +
+                var html = '<div class="sub-card"><div class="sub-meta">' + label +
                   ' · <span class="' + (statusClass[it.status] || '') + '">' + (statusLabel[it.status] || it.status) + '</span></div>' +
                   '<div class="sub-content">' + it.content.replace(/</g, '&lt;') + '</div>';
                 if (it.status === 'REJECTED' && it.reject_reason) html += '<div class="sub-meta" style="color:#b91c1c">驳回原因：' + it.reject_reason + '</div>';
                 if (it.published_slug) html += '<div class="sub-meta"><a href="/questions/' + it.published_slug + '/">查看发布页</a></div>';
                 html += '</div>';
-              });
+                return html;
+              }
+              var qItems = items.filter(function (x) { return x.type === 'question'; });
+              var aItems = items.filter(function (x) { return x.type === 'answer'; });
+              var html = '<p><b>' + (u.nickname || '用户') + '</b>（' + u.phone + '）';
+              if (u.role === 'admin') html += ' <span class="badge badge-featured">管理员</span>';
+              html += ' <span class="coins-line">电梯币余额：<span class="coins-num">' + (m.coins || 0) + '</span></span>';
+              html += ' <span class="muted" style="margin-left:10px"><a href="#" id="editNick">修改昵称</a></span>';
+              html += '</p><p class="muted">电梯币问题请联系微信：DTVIP8</p>';
+              html += '<h2>我提问的（' + qItems.length + '）</h2>';
+              if (!qItems.length) html += '<p class="muted">还没有提问，去<a href="/ask/">提问</a>吧。</p>';
+              qItems.forEach(function (it) { html += renderItem(it); });
+              html += '<h2>我回答的（' + aItems.length + '）</h2>';
+              if (!aItems.length) html += '<p class="muted">还没有回答，去<a href="/answer/">回答</a>吧。</p>';
+              aItems.forEach(function (it) { html += renderItem(it); });
               if (m.ledger && m.ledger.length) {
                 html += '<h2>币流水</h2>';
                 m.ledger.forEach(function (l) {
@@ -56,6 +65,22 @@ import { ASK_URL } from '../../config';
                 });
               }
               box.innerHTML = html;
+              var editBtn = document.getElementById('editNick');
+              if (editBtn) editBtn.addEventListener('click', function (e) {
+                e.preventDefault();
+                var nn = prompt('输入新昵称（30 字以内）：', u.nickname || '');
+                if (nn === null) return;
+                nn = nn.trim();
+                if (!nn) { alert('昵称不能为空'); return; }
+                fetch(API + '/api/update-profile', {
+                  method: 'POST',
+                  headers: apiHeaders(),
+                  body: JSON.stringify({ nickname: nn }),
+                }).then(function (r) { return r.json(); }).then(function (d) {
+                  if (d.ok) { alert('昵称已更新'); location.reload(); }
+                  else alert(d.error || '修改失败');
+                });
+              });
             })
             .catch(function () { box.innerHTML = '<p class="muted">加载失败，请刷新重试。</p>'; });
         })
